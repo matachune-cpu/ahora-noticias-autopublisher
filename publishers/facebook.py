@@ -104,10 +104,16 @@ def _post_photo(page: str, token: str, image_url: str, caption: str, link: str) 
 
         return post_id
     except requests.exceptions.HTTPError as e:
-        logger.error(
-            f"Facebook photo post HTTP error: {e} | "
-            f"response={e.response.text[:300] if e.response is not None else 'N/A'}"
-        )
+        resp_text = e.response.text[:400] if e.response is not None else "N/A"
+        # Error 200 = publish_actions deprecado → el token es User Token, no Page Token
+        if e.response is not None and e.response.status_code == 403 and '"code":200' in resp_text:
+            logger.error(
+                "Facebook /photos bloqueado: el token almacenado es un User Access Token. "
+                "Regenerá META_ACCESS_TOKEN como Page Access Token con pages_manage_posts. "
+                "Intentando fallback a link post..."
+            )
+            return _post_link_fallback(page, token, caption, link)
+        logger.error(f"Facebook photo post HTTP error: {e} | response={resp_text}")
         return None
     except Exception as e:
         logger.error(f"Facebook _post_photo error: {e}")
