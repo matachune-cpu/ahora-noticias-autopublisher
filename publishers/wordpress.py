@@ -1,10 +1,24 @@
 import json
+import time
 import requests
 import base64
 import logging
 import config
 
 logger = logging.getLogger(__name__)
+
+
+def _post_with_retry(url: str, headers: dict, data=None, json_data=None, timeout: int = 30, max_retries: int = 3) -> requests.Response:
+    """POST con retry automático ante 429 (rate limit de WP)."""
+    for attempt in range(max_retries):
+        resp = requests.post(url, headers=headers, data=data, json=json_data, timeout=timeout)
+        if resp.status_code == 429 and attempt < max_retries - 1:
+            wait = 5 * (2 ** attempt)  # 5s, 10s, 20s
+            logger.warning(f"WordPress 429 rate limit — reintentando en {wait}s (intento {attempt + 1}/{max_retries})")
+            time.sleep(wait)
+            continue
+        return resp
+    return resp
 
 
 def _auth_header() -> dict:
@@ -40,7 +54,7 @@ def upload_image(image_path: str = None, filename: str = "foto.jpg", image_url: 
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Content-Type": "image/jpeg",
         }
-        resp = requests.post(api_url, headers=headers, data=img_data, timeout=30)
+        resp = _post_with_retry(api_url, headers=headers, data=img_data, timeout=30)
         resp.raise_for_status()
         data = resp.json()
         media_id = data.get("id")
@@ -110,7 +124,7 @@ def create_post(
             **_auth_header(),
             "Content-Type": "application/json",
         }
-        resp = requests.post(url, data=json.dumps(payload), headers=headers, timeout=30)
+        resp = _post_with_retry(url, headers=headers, json_data=payload, timeout=30)
         resp.raise_for_status()
         post_data = resp.json()
         post_id = str(post_data["id"])
