@@ -333,12 +333,22 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
             )
 
         # 3. Publicar en WordPress
+        cat_id = None
+        if rewritten.get("categoria"):
+            cat_id = wordpress.get_or_create_category(rewritten["categoria"])
+
+        tag_ids = []
+        if rewritten.get("tags"):
+            tag_ids = wordpress.get_or_create_tags(rewritten["tags"])
+
         wp_post_id, wp_post_url = wordpress.create_post(
             title=rewritten["title"],
             body_html=rewritten["body_html"],
             original_url=url,
             source_name=source["name"],
             featured_media_id=media_id,
+            categories=[cat_id] if cat_id else None,
+            tags=tag_ids if tag_ids else None,
         )
 
         if not wp_post_id or not wp_post_url:

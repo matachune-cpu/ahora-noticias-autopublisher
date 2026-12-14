@@ -100,6 +100,7 @@ Campos a completar si es_publicable=true:
 - caption_facebook: caption para Facebook. REGLAS ESTRICTAS: (1) Primera linea OBLIGATORIA = gancho EMOCIONAL puro: usa dato impactante, cifra, nombre propio, verbo fuerte — genera indignacion, tristeza, sorpresa o esperanza. EVITA frases debiles como "Te contamos" o "Enterate". EJEMPLOS buenos: "Tenia 3 años y no llego a tiempo." / "El gobierno le corto la beca a 50.000 jovenes." / "Kicillof le planto cara a Milei en plena Casa Rosada." (2) 2-3 oraciones desarrollando el hecho con dato concreto. (3) Cierra con pregunta que invite a comentar o compartir. (4) Sin hashtags. (5) Maximo 450 caracteres en total.
 - texto_whatsapp: texto corto maximo 500 caracteres
 - categoria: UNA de estas: Politica, Economia, Salud, Medio Ambiente, Tecnologia, Sociedad, Seguridad, Deportes, Cultura. O nombre del pais si es internacional.
+- tags: lista de 3 a 5 palabras clave o frases cortas (maximo 3 palabras cada una) que representen los temas mas importantes de la nota. Deben ser terminos concretos: nombres propios, lugares, conceptos, instituciones. Ejemplo: ["Javier Milei", "presupuesto 2025", "ajuste fiscal", "Argentina"]. NUNCA incluir el nombre del medio fuente.
 - region: exactamente "Argentina", "Latinoamerica" o "Internacional"
 - ig_relevancia: puntaje 1-10 para audiencia argentina. 10=maximo impacto. 7-9=importante. 4-6=moderado. 1-3=irrelevante.
 - es_catastrofe: true SOLO si region es "Internacional" o "Latinoamerica" Y el hecho es una catastrofe de impacto excepcional: desastre climatico (terremoto, inundacion masiva, incendio forestal a escala nacional, tsunami, huracan devastador), crisis financiera sistemica (default de un pais, colapso bancario, crash de mercados), crisis humanitaria grave (guerra con miles de desplazados, hambruna, pandemia), o evento con consecuencias directas para Argentina. Para noticias argentinas o internacionales rutinarias, siempre false.
@@ -125,6 +126,10 @@ TEXTO ORIGINAL:
                         "caption_facebook": {"type": "string"},
                         "texto_whatsapp": {"type": "string"},
                         "categoria": {"type": "string"},
+                        "tags": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
                         "region": {
                             "type": "string",
                             "enum": ["Argentina", "Latinoamerica", "Internacional"],
@@ -151,6 +156,9 @@ TEXTO ORIGINAL:
             logger.warning(f"  [GEMINI] Respuesta incompleta — descartando: {title[:70]}")
             return _RESULTADO_NO_PUBLICABLE
 
+        raw_tags = data.get("tags", [])
+        tags = [t.strip() for t in raw_tags if isinstance(t, str) and t.strip()][:5]
+
         return {
             "es_publicable": True,
             "title": titulo,
@@ -159,6 +167,7 @@ TEXTO ORIGINAL:
             "facebook_caption": data.get("caption_facebook", ""),
             "whatsapp_text": data.get("texto_whatsapp", ""),
             "categoria": data.get("categoria", "").strip(),
+            "tags": tags,
             "region": data.get("region", "Argentina").strip(),
             "ig_relevancia": int(data.get("ig_relevancia", 5)),
             "es_catastrofe": bool(data.get("es_catastrofe", False)),

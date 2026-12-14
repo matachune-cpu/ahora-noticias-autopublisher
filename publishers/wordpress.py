@@ -95,6 +95,36 @@ def get_or_create_category(name: str) -> int | None:
         return None
 
 
+def get_or_create_tag(name: str) -> int | None:
+    """Retorna el ID del tag WP (lo crea si no existe)."""
+    try:
+        url = f"{config.WP_URL}/wp-json/wp/v2/tags"
+        resp = requests.get(url, headers=_auth_header(), params={"search": name, "per_page": 5}, timeout=10)
+        resp.raise_for_status()
+        for tag in resp.json():
+            if tag["name"].lower() == name.lower():
+                return tag["id"]
+        headers = {**_auth_header(), "Content-Type": "application/json"}
+        resp = requests.post(url, data=json.dumps({"name": name}), headers=headers, timeout=10)
+        resp.raise_for_status()
+        tag_id = resp.json().get("id")
+        logger.info(f"WordPress: tag creado '{name}' ID={tag_id}")
+        return tag_id
+    except Exception as e:
+        logger.warning(f"WordPress get_or_create_tag('{name}') error: {e}")
+        return None
+
+
+def get_or_create_tags(names: list) -> list:
+    """Retorna lista de IDs de tags para los nombres dados."""
+    ids = []
+    for name in names:
+        tag_id = get_or_create_tag(name)
+        if tag_id:
+            ids.append(tag_id)
+    return ids
+
+
 def create_post(
     title: str,
     body_html: str,
@@ -103,6 +133,7 @@ def create_post(
     featured_media_id: int = None,
     sticky: bool = False,
     categories: list = None,
+    tags: list = None,
 ) -> str | None:
     """
     Crea un post en WordPress.
@@ -125,6 +156,8 @@ def create_post(
             payload["featured_media"] = featured_media_id
         if categories:
             payload["categories"] = categories
+        if tags:
+            payload["tags"] = tags
 
         url = f"{config.WP_URL}/wp-json/wp/v2/posts"
         headers = {
