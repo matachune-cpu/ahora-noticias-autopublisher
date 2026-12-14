@@ -9,11 +9,18 @@ logger = logging.getLogger(__name__)
 
 
 def _post_with_retry(url: str, headers: dict, data=None, json_data=None, timeout: int = 30, max_retries: int = 3) -> requests.Response:
-    """POST con retry automático ante 429 (rate limit de WP)."""
+    """POST con retry automático ante 429 (rate limit de WP), respetando Retry-After."""
     for attempt in range(max_retries):
         resp = requests.post(url, headers=headers, data=data, json=json_data, timeout=timeout)
         if resp.status_code == 429 and attempt < max_retries - 1:
-            wait = 5 * (2 ** attempt)  # 5s, 10s, 20s
+            retry_after = resp.headers.get("Retry-After")
+            if retry_after:
+                try:
+                    wait = int(retry_after)
+                except ValueError:
+                    wait = 30 * (attempt + 1)
+            else:
+                wait = 30 * (attempt + 1)  # 30s, 60s
             logger.warning(f"WordPress 429 rate limit — reintentando en {wait}s (intento {attempt + 1}/{max_retries})")
             time.sleep(wait)
             continue
