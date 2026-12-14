@@ -51,7 +51,7 @@ EXCLUDE_URL_TOKENS = {
     "header", "watermark", "brand",
 }
 
-VALID_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+VALID_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/avif"}
 
 
 # ── Stopwords para análisis semántico ─────────────────────────────────────────
