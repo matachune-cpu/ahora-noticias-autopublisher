@@ -410,20 +410,25 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
                     image_path=flyer_path,
                     filename=f"flyer-{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg",
                 )
-                added = database.ig_queue_add(
-                    url=url,
-                    title=rewritten["title"],
-                    ig_caption=rewritten["instagram_caption"],
-                    flyer_public_url=flyer_public_url,
-                    relevance_score=ig_score,
-                    source=source["name"],
-                )
-                ig_encolado = added
-                logger.info(
-                    f"  → IG cola: score={ig_score}/10 | "
-                    f"{'encolado' if added else 'ya en cola'} | "
-                    f"pendientes={database.ig_queue_count_pending()}"
-                )
+                if flyer_public_url:
+                    added = database.ig_queue_add(
+                        url=url,
+                        title=rewritten["title"],
+                        ig_caption=rewritten["instagram_caption"],
+                        flyer_public_url=flyer_public_url,
+                        relevance_score=ig_score,
+                        source=source["name"],
+                    )
+                    ig_encolado = added
+                    logger.info(
+                        f"  → IG cola: score={ig_score}/10 | "
+                        f"{'encolado' if added else 'ya en cola'} | "
+                        f"pendientes={database.ig_queue_count_pending()}"
+                    )
+                else:
+                    logger.warning(
+                        f"  → IG bloqueado: upload del flyer a WP falló para '{rewritten['title'][:60]}'"
+                    )
             except Exception as e:
                 logger.error(f"Error generando flyer para IG: {e}")
             finally:
