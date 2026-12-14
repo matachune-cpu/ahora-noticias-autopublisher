@@ -61,4 +61,5 @@ jobs:
           git config user.email "bot@ahoranoticias.com.ar"
           git add published_articles.db
           git diff --staged --quiet || git commit -m "DB actualizada [skip ci]"
+          git pull --rebase origin main
           git push

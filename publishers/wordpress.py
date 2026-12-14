@@ -16,7 +16,7 @@ def _post_with_retry(url: str, headers: dict, data=None, json_data=None, timeout
             retry_after = resp.headers.get("Retry-After")
             if retry_after:
                 try:
-                    wait = int(retry_after)
+                    wait = min(int(retry_after), 60)  # cap at 60s to avoid blocking the workflow
                 except ValueError:
                     wait = 30 * (attempt + 1)
             else:
