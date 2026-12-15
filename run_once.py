@@ -28,6 +28,12 @@ from main import run_cycle
 import database
 
 database.init_db()
+
+# Verificación del token de Facebook al arranque: detecta User Token vs Page Token
+# y, si se puede, obtiene el Page Token desde /me/accounts (se cachea para el ciclo).
+from publishers import facebook
+facebook.resolve_page_token()
+
 run_cycle()
 
 if platform.system() != "Windows":
