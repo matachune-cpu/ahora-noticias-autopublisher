@@ -52,7 +52,9 @@ CATEGORIA = "Deportes"
 #   filtrar=True  → la fuente mezcla deportes: se toma solo lo que parece fútbol
 #   oficial=True  → fuente institucional (AFA / Liga): siempre se toma
 # Una fuente que no responde se saltea sola; `python run_futbol.py --simular`
-# muestra cuántas notas trae cada una.
+# muestra cuántas notas trae cada una. Probadas desde GitHub el 16-dic-2026: sin RSS
+# utilizable ESPN, TN, Doble Amarilla, Página 12, La Voz, La Capital y Los Andes.
+# AFA arma su web con JavaScript: hoy no trae notas (lo oficial llega por la Liga y los medios).
 # ════════════════════════════════════════════════════════════════════════════
 FUENTES = [
     # Institucionales
@@ -71,17 +73,8 @@ FUENTES = [
      "scrape_selector": "a[href*='/futbol-argentino/'], a[href*='/seleccion-argentina/'], "
                         "a[href*='/ascenso/'], a[href*='/boca-juniors/'], a[href*='/river-plate/']",
      "max": 15},
-    {"name": "ESPN", "rss": ["https://www.espn.com.ar/espn/rss/news",
-                            "https://espndeportes.espn.com/espn/rss/futbol/news"],
-     "filtrar": True, "max": 15},
-    {"name": "TN Deportes", "rss": ["https://tn.com.ar/arc/outboundfeeds/rss/category/deportes/"],
-     "filtrar": True, "max": 12},
     {"name": "442", "rss": ["https://442.perfil.com/feed", "https://442.perfil.com/rss/ultimo-momento.xml"],
      "filtrar": True, "max": 12},
-    {"name": "Doble Amarilla", "rss": ["https://www.dobleamarilla.com.ar/rss/ultimas-noticias.xml",
-                                      "https://www.dobleamarilla.com.ar/rss"],
-     "url": "https://www.dobleamarilla.com.ar", "scrape_selector": "article a, h2 a",
-     "filtrar": True, "max": 10},
     {"name": "Solo Ascenso", "rss": ["https://www.soloascenso.com.ar/rss", "https://soloascenso.com.ar/feed/"],
      "url": "https://www.soloascenso.com.ar", "scrape_selector": "article a, h2 a",
      "filtrar": True, "max": 10},
@@ -92,18 +85,11 @@ FUENTES = [
     {"name": "La Nación", "rss": ["https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/deportes/"],
      "filtrar": True, "max": 15},
     {"name": "Clarín", "rss": ["https://www.clarin.com/rss/deportes/"], "filtrar": True, "max": 15},
-    {"name": "Página 12", "rss": ["https://www.pagina12.com.ar/arc/outboundfeeds/rss/category/deportes/",
-                                 "https://www.pagina12.com.ar/rss/portada"],
-     "filtrar": True, "max": 12},
 
     # Interior (clubes de cada provincia, Federal A y ligas regionales)
     {"name": "El Liberal", "url": "https://www.elliberal.com.ar",
      "scrape_selector": "a[href*='/nota/']", "filtrar": True, "max": 30},
-    {"name": "La Voz", "rss": ["https://www.lavoz.com.ar/feed/"], "filtrar": True, "max": 30},
-    {"name": "La Capital", "rss": ["https://www.lacapital.com.ar/rss/ovacion", "https://www.lacapital.com.ar/rss/"],
-     "filtrar": True, "max": 30},
     {"name": "La Gaceta", "rss": ["https://www.lagaceta.com.ar/rss/"], "filtrar": True, "max": 30},
-    {"name": "Los Andes", "rss": ["https://www.losandes.com.ar/feed/"], "filtrar": True, "max": 30},
     {"name": "Diario de Cuyo", "rss": ["https://www.diariodecuyo.com.ar/rss/pages/pasion-deportiva.xml"],
      "filtrar": True, "max": 8},
 ]
@@ -215,7 +201,6 @@ _FUTBOL_RE = re.compile(
     re.IGNORECASE,
 )
 
-
 def detectar_clubes(texto: str) -> list[str]:
     """Etiquetas de clubes/Selección nombrados en el texto, en orden de aparición."""
     texto = re.sub(r"<[^>]+>", " ", texto or "")
@@ -229,10 +214,8 @@ def detectar_clubes(texto: str) -> list[str]:
         texto = patron.sub(lambda m: " " * len(m.group(0)), texto)
     return [c for c, _ in sorted(encontrados.items(), key=lambda x: x[1])]
 
-
 def parece_futbol(texto: str) -> bool:
     return bool(_FUTBOL_RE.search(texto or "")) or bool(detectar_clubes(texto))
-
 
 # ── Similitud de títulos (misma lógica que main.py) ──────────────────────────
 
@@ -243,20 +226,17 @@ _STOP = {
     "nuevo", "nueva", "cuando", "donde", "porque", "contra", "ante", "vs",
 }
 
-
 def _claves(titulo: str) -> set[str]:
     t = unicodedata.normalize("NFD", titulo or "")
     t = "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
     t = re.sub(r"[^\w\s]", " ", t)
     return {p for p in t.split() if len(p) > 3 and p not in _STOP}
 
-
 def _similitud(a: str, b: str) -> float:
     ca, cb = _claves(a), _claves(b)
     if not ca or not cb:
         return 0.0
     return len(ca & cb) / len(ca | cb)
-
 
 # ── Lectura de fuentes ───────────────────────────────────────────────────────
 
@@ -279,7 +259,6 @@ def _leer_rss(fuente: dict, url: str) -> list[dict]:
         })
     return items
 
-
 def _leer_portada(fuente: dict) -> list[dict]:
     from bs4 import BeautifulSoup
     from urllib.parse import urljoin
@@ -298,7 +277,6 @@ def _leer_portada(fuente: dict) -> list[dict]:
         if len(items) >= fuente.get("max", 10):
             break
     return items
-
 
 def leer_fuente(fuente: dict) -> list[dict]:
     items = []
@@ -325,7 +303,6 @@ def leer_fuente(fuente: dict) -> list[dict]:
         i["oficial"] = bool(fuente.get("oficial"))
     return items
 
-
 def agrupar_temas(items: list[dict]) -> list[list[dict]]:
     """Agrupa notas de distintos medios sobre el mismo hecho. Más medios primero."""
     temas: list[list[dict]] = []
@@ -340,7 +317,6 @@ def agrupar_temas(items: list[dict]) -> list[list[dict]]:
     # Importancia: cantidad de medios; a igualdad, las institucionales primero
     temas.sort(key=lambda t: (len({o["source"] for o in t}), any(o["oficial"] for o in t)), reverse=True)
     return temas
-
 
 # ── Base de datos ────────────────────────────────────────────────────────────
 
@@ -357,7 +333,6 @@ def _titulos_db(path: str, horas: int) -> list[str]:
     except Exception:
         return []
 
-
 def _url_vista(url: str) -> bool:
     import os
     import sqlite3
@@ -373,7 +348,6 @@ def _url_vista(url: str) -> bool:
             pass
     return False
 
-
 def _publicadas_hoy() -> int:
     import sqlite3
     inicio_ar = datetime.now(TZ_AR).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -383,7 +357,6 @@ def _publicadas_hoy() -> int:
             "SELECT COUNT(*) FROM articles WHERE wp_post_id IS NOT NULL AND published_at > ?", (corte,)
         ).fetchone()[0]
 
-
 def _marcar_vistas(tema: list[dict], titulo: str, wp_post_id=None):
     for i, it in enumerate(tema):
         if i == 0 and wp_post_id:
@@ -391,7 +364,6 @@ def _marcar_vistas(tema: list[dict], titulo: str, wp_post_id=None):
                                     wp_post_id=str(wp_post_id))
         else:
             database.mark_seen(it["url"], titulo, it["source"])
-
 
 # ── Ciclo ────────────────────────────────────────────────────────────────────
 
@@ -402,7 +374,6 @@ def recolectar() -> list[dict]:
         logger.info(f"Fuente {f['name']:<18} {len(items):>3} notas de fútbol")
         todos.extend(items)
     return todos
-
 
 def simular():
     database.DB_PATH = FUTBOL_DB
@@ -416,7 +387,6 @@ def simular():
         clubes = detectar_clubes(" ".join(o["title"] for o in t))
         logger.info(f"  [{len(t)} medios]{' (YA CUBIERTO)' if ya else ''} {t[0]['title'][:90]} "
                     f"| {', '.join(o['source'] for o in t)} | {', '.join(clubes) or '-'}")
-
 
 def run():
     from image_resolver import resolve_news_image
