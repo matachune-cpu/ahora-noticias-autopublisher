@@ -1,4 +1,5 @@
 import json
+import os
 import time
 import requests
 import base64
@@ -7,25 +8,153 @@ import config
 
 logger = logging.getLogger(__name__)
 
+# ── Freno de emergencia ──────────────────────────────────────────────────────
+# Si el hosting responde 429 (rate limit) o no contesta, dejamos de mandarle
+# pedidos por el resto del ciclo. Seguir insistiendo solo alarga el bloqueo
+# del escudo anti-bots y gasta el tiempo del workflow.
+_wp_bloqueado = False
+_wp_motivo = ""
 
-def _post_with_retry(url: str, headers: dict, data=None, json_data=None, timeout: int = 30, max_retries: int = 3) -> requests.Response:
-    """POST con retry automático ante 429 (rate limit de WP), respetando Retry-After."""
+
+def wp_disponible() -> bool:
+    return not _wp_bloqueado
+
+
+def _bloquear(motivo: str):
+    global _wp_bloqueado, _wp_motivo
+    if not _wp_bloqueado:
+        logger.error(f"WordPress BLOQUEADO para este ciclo: {motivo}. No se envían más pedidos.")
+    _wp_bloqueado = True
+    _wp_motivo = motivo
+
+
+def _registrar_error(e: Exception):
+    """Activa el freno si el error es de rate limit o de conexión CONTRA WordPress
+    (no por fallas al bajar una imagen de otro sitio)."""
+    req = getattr(e, "request", None)
+    req_url = getattr(req, "url", "") or ""
+    wp_host = config.WP_URL.split("//")[-1].split("/")[0] if config.WP_URL else ""
+    if wp_host and wp_host not in req_url:
+        return
+    if isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
+        _bloquear(f"sin respuesta ({type(e).__name__})")
+    elif isinstance(e, requests.exceptions.HTTPError) and e.response is not None \
+            and e.response.status_code == 429:
+        _bloquear("429 Too Many Requests")
+
+
+def check_wp_api() -> bool:
+    """
+    Pedido autenticado liviano para saber si el hosting acepta al bot.
+    Se llama al inicio del ciclo: si falla, no se reescribe nada con IA
+    (para no gastar cuota) y las notas quedan para el ciclo siguiente.
+    """
+    try:
+        r = requests.get(
+            f"{config.WP_URL}/wp-json/wp/v2/users/me",
+            headers=_auth_header(), params={"_fields": "id"}, timeout=15,
+        )
+        if r.status_code == 429:
+            _bloquear("429 Too Many Requests (chequeo inicial)")
+            return False
+        if r.status_code in (401, 403):
+            _bloquear(f"credenciales rechazadas ({r.status_code})")
+            return False
+        if "application/json" not in r.headers.get("Content-Type", ""):
+            _bloquear(f"respuesta no JSON (posible desafío anti-bot, HTTP {r.status_code})")
+            return False
+        r.raise_for_status()
+        return True
+    except Exception as e:
+        _bloquear(f"chequeo inicial falló: {e}")
+        return False
+
+
+def _post_with_retry(url: str, headers: dict, data=None, json_data=None, timeout: int = 30, max_retries: int = 2) -> requests.Response:
+    """POST con un reintento ante 429 solo si el servidor indica Retry-After corto."""
+    if _wp_bloqueado:
+        raise requests.exceptions.ConnectionError(f"WordPress bloqueado: {_wp_motivo}")
+    resp = None
     for attempt in range(max_retries):
         resp = requests.post(url, headers=headers, data=data, json=json_data, timeout=timeout)
-        if resp.status_code == 429 and attempt < max_retries - 1:
-            retry_after = resp.headers.get("Retry-After")
-            if retry_after:
-                try:
-                    wait = min(int(retry_after), 60)  # cap at 60s to avoid blocking the workflow
-                except ValueError:
-                    wait = 30 * (attempt + 1)
-            else:
-                wait = 30 * (attempt + 1)  # 30s, 60s
-            logger.warning(f"WordPress 429 rate limit — reintentando en {wait}s (intento {attempt + 1}/{max_retries})")
-            time.sleep(wait)
-            continue
+        if resp.status_code == 429:
+            retry_after = resp.headers.get("Retry-After", "")
+            if attempt < max_retries - 1 and retry_after.isdigit() and int(retry_after) <= 20:
+                logger.warning(f"WordPress 429 — reintentando en {retry_after}s")
+                time.sleep(int(retry_after))
+                continue
+            _bloquear("429 Too Many Requests")
         return resp
     return resp
+
+
+# ── Caché de etiquetas y categorías ──────────────────────────────────────────
+# Antes cada nota hacía ~12 pedidos solo para buscar/crear sus 5 etiquetas y la
+# categoría. Guardamos nombre → ID en un JSON que se commitea con la DB.
+TERMS_CACHE_PATH = "wp_terms_cache.json"
+_terms_cache = None
+
+
+def _cache() -> dict:
+    global _terms_cache
+    if _terms_cache is None:
+        try:
+            with open(TERMS_CACHE_PATH, encoding="utf-8") as f:
+                _terms_cache = json.load(f)
+        except Exception:
+            _terms_cache = {}
+        _terms_cache.setdefault("tags", {})
+        _terms_cache.setdefault("categories", {})
+    return _terms_cache
+
+
+def _cache_set(kind: str, name: str, term_id: int):
+    c = _cache()
+    c[kind][name.strip().lower()] = term_id
+    try:
+        tmp = TERMS_CACHE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(c, f, ensure_ascii=False, indent=0, sort_keys=True)
+        os.replace(tmp, TERMS_CACHE_PATH)
+    except Exception as e:
+        logger.debug(f"No se pudo guardar caché de términos: {e}")
+
+
+def _get_or_create_term(kind: str, name: str) -> int | None:
+    """kind: 'tags' o 'categories'. Retorna el ID (lo crea si no existe)."""
+    key = name.strip().lower()
+    if not key:
+        return None
+    cached = _cache()[kind].get(key)
+    if cached:
+        return cached
+    if _wp_bloqueado:
+        return None
+    try:
+        url = f"{config.WP_URL}/wp-json/wp/v2/{kind}"
+        resp = requests.get(url, headers=_auth_header(), params={"search": name, "per_page": 10}, timeout=10)
+        resp.raise_for_status()
+        for term in resp.json():
+            if term["name"].strip().lower() == key:
+                _cache_set(kind, name, term["id"])
+                return term["id"]
+        headers = {**_auth_header(), "Content-Type": "application/json"}
+        resp = requests.post(url, data=json.dumps({"name": name}), headers=headers, timeout=10)
+        if resp.status_code == 400 and resp.json().get("code") == "term_exists":
+            term_id = resp.json().get("data", {}).get("term_id")
+            if term_id:
+                _cache_set(kind, name, term_id)
+            return term_id
+        resp.raise_for_status()
+        term_id = resp.json().get("id")
+        logger.info(f"WordPress: {kind} creado '{name}' ID={term_id}")
+        if term_id:
+            _cache_set(kind, name, term_id)
+        return term_id
+    except Exception as e:
+        _registrar_error(e)
+        logger.warning(f"WordPress get_or_create {kind} ('{name}') error: {e}")
+        return None
 
 
 def _auth_header() -> dict:
@@ -69,50 +198,19 @@ def upload_image(image_path: str = None, filename: str = "foto.jpg", image_url: 
         logger.info(f"WordPress: imagen subida, media ID={media_id}")
         return media_id, media_url
     except Exception as e:
+        _registrar_error(e)
         logger.error(f"WordPress upload_image error: {e}")
         return None, None
 
 
 def get_or_create_category(name: str) -> int | None:
-    """Retorna el ID de la categoría WP (la crea si no existe)."""
-    try:
-        url = f"{config.WP_URL}/wp-json/wp/v2/categories"
-        # Buscar si ya existe
-        resp = requests.get(url, headers=_auth_header(), params={"search": name, "per_page": 5}, timeout=10)
-        resp.raise_for_status()
-        for cat in resp.json():
-            if cat["name"].lower() == name.lower():
-                return cat["id"]
-        # Crear si no existe
-        headers = {**_auth_header(), "Content-Type": "application/json"}
-        resp = requests.post(url, data=json.dumps({"name": name}), headers=headers, timeout=10)
-        resp.raise_for_status()
-        cat_id = resp.json().get("id")
-        logger.info(f"WordPress: categoría creada '{name}' ID={cat_id}")
-        return cat_id
-    except Exception as e:
-        logger.warning(f"WordPress get_or_create_category('{name}') error: {e}")
-        return None
+    """Retorna el ID de la categoría WP (la crea si no existe). Usa caché local."""
+    return _get_or_create_term("categories", name)
 
 
 def get_or_create_tag(name: str) -> int | None:
-    """Retorna el ID del tag WP (lo crea si no existe)."""
-    try:
-        url = f"{config.WP_URL}/wp-json/wp/v2/tags"
-        resp = requests.get(url, headers=_auth_header(), params={"search": name, "per_page": 5}, timeout=10)
-        resp.raise_for_status()
-        for tag in resp.json():
-            if tag["name"].lower() == name.lower():
-                return tag["id"]
-        headers = {**_auth_header(), "Content-Type": "application/json"}
-        resp = requests.post(url, data=json.dumps({"name": name}), headers=headers, timeout=10)
-        resp.raise_for_status()
-        tag_id = resp.json().get("id")
-        logger.info(f"WordPress: tag creado '{name}' ID={tag_id}")
-        return tag_id
-    except Exception as e:
-        logger.warning(f"WordPress get_or_create_tag('{name}') error: {e}")
-        return None
+    """Retorna el ID del tag WP (lo crea si no existe). Usa caché local."""
+    return _get_or_create_term("tags", name)
 
 
 def get_or_create_tags(names: list) -> list:
@@ -177,6 +275,7 @@ def create_post(
         logger.info(f"WordPress: post creado ID={post_id} URL={post_url}")
         return post_id, post_url
     except Exception as e:
+        _registrar_error(e)
         logger.error(f"WordPress create_post error: {e}")
         return None, None
 

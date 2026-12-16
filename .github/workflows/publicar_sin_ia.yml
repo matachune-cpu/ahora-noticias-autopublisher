@@ -50,6 +50,6 @@ jobs:
         run: |
           git config user.name "Ahora Noticias Bot"
           git config user.email "bot@ahoranoticias.com.ar"
-          git add published_articles.db
+          git add published_articles.db wp_terms_cache.json
           git diff --staged --quiet || git commit -m "DB: publicar_sin_ia [skip ci]"
           git push

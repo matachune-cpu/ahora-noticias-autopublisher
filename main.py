@@ -1,7 +1,8 @@
 """
 News Auto-Publisher
 Monitorea RSS de diarios, reescribe con IA y publica en WordPress, Facebook, Instagram y WhatsApp.
-Instagram: cola con scoring de relevancia, publicación en ventanas horarias (6-9h, 12-15h, 21-00h).
+Instagram: de lo publicado en la web se eligen las notas en tendencia (ver tendencias.py),
+en ventanas horarias de Argentina (6-9h, 12-15h, 21-00h).
 """
 import os
 import re
@@ -13,6 +14,7 @@ import schedule
 import tempfile
 import unicodedata
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import config
 import database
@@ -20,6 +22,7 @@ from scraper import fetch_entries, extract_article
 from rewriter import rewrite_article
 from flyer_generator import generate_flyer
 from image_resolver import resolve_news_image
+import tendencias
 from publishers import wordpress, facebook, instagram, whatsapp
 
 logging.basicConfig(
@@ -153,13 +156,19 @@ IG_POSTING_WINDOWS = [
 ]
 IG_MAX_PER_RUN = 2
 IG_DAILY_LIMIT = 50
-IG_RELEVANCE_MIN = 7
+# Toda nota publicada en la web con relevancia IA >= IG_CANDIDATO_MIN queda como
+# candidata. Al llegar la ventana horaria se publica la de mayor puntaje de
+# tendencia (tendencias.py) que supere IG_TREND_MIN.
+IG_CANDIDATO_MIN = 5
+IG_TREND_MIN = 8.0
+IG_CANDIDATO_HORAS = 8          # una candidata más vieja ya no es noticia para IG
 IG_RELEVANCE_MIN_MUNICIPAL = 4
 IG_MUNICIPAL_SOURCES = {"Santiago Ciudad", "Municipalidad La Banda"}
+TZ_AR = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
 def _is_ig_window() -> bool:
-    hora = datetime.now().hour
+    hora = datetime.now(TZ_AR).hour   # el runner de GitHub está en UTC
     return any(start <= hora < end for start, end in IG_POSTING_WINDOWS)
 
 
@@ -187,6 +196,9 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
 
     pending = []
     for entry in entries:
+        if not wordpress.wp_disponible():
+            logger.warning("  WordPress bloqueado — las notas restantes quedan para el próximo ciclo.")
+            break
         url = entry["url"]
         if not url:
             continue
@@ -224,6 +236,11 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
             continue
 
         rewritten = rewrite_article(article.title, article.full_text, source["name"])
+
+        if rewritten.get("error_temporal"):
+            # La IA no respondió (503/429/timeout): no se descarta, se reintenta en el próximo ciclo
+            logger.info(f"  [IA NO DISPONIBLE] Se reintenta en el próximo ciclo: {entry['title'][:70]}")
+            continue
 
         if not rewritten.get("es_publicable", False):
             logger.info(
@@ -354,9 +371,11 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
         if not wp_post_id or not wp_post_url:
             logger.error(
                 f"WordPress falló para '{rewritten['title'][:60]}' — "
-                f"cancelando FB/IG/WA para evitar linkear a la fuente externa."
+                f"cancelando FB/IG/WA. Queda pendiente para el próximo ciclo."
             )
-            database.mark_seen(url, rewritten["title"], source["name"])
+            # NO se marca como vista: si fue un problema del hosting, se reintenta.
+            if not wordpress.wp_disponible():
+                break
             continue
 
         # 4. WhatsApp — puede publicar sin imagen
@@ -397,58 +416,26 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
             caption=rewritten.get("facebook_caption"),
         )
 
-        # 6. Generar flyer y encolar en Instagram (imagen validada — no puede ser None)
-        flyer_public_url = None
-        flyer_path = None
+        # 6. Dejar como candidata a Instagram. El flyer se genera recién si la nota
+        #    resulta elegida por tendencia (publish_ig_queue), así no se sube un flyer
+        #    a WordPress por cada nota.
         ig_encolado = False
         es_municipal = source["name"] in IG_MUNICIPAL_SOURCES
-        ig_min = IG_RELEVANCE_MIN_MUNICIPAL if es_municipal else IG_RELEVANCE_MIN
-
-        if ig_score >= ig_min:
-            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
-                flyer_path = tmp.name
-            try:
-                generate_flyer(
-                    title=rewritten["title"],
-                    source_name=source["name"],
-                    article_image_url=imagen_limpia,
-                    template_path=config.FLYER_TEMPLATE_PATH,
-                    output_path=flyer_path,
-                    categoria=categoria,
-                )
-                _, flyer_public_url = wordpress.upload_image(
-                    image_path=flyer_path,
-                    filename=f"flyer-{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg",
-                )
-                if flyer_public_url:
-                    added = database.ig_queue_add(
-                        url=url,
-                        title=rewritten["title"],
-                        ig_caption=rewritten["instagram_caption"],
-                        flyer_public_url=flyer_public_url,
-                        relevance_score=ig_score,
-                        source=source["name"],
-                    )
-                    ig_encolado = added
-                    logger.info(
-                        f"  → IG cola: score={ig_score}/10 | "
-                        f"{'encolado' if added else 'ya en cola'} | "
-                        f"pendientes={database.ig_queue_count_pending()}"
-                    )
-                else:
-                    logger.warning(
-                        f"  → IG bloqueado: upload del flyer a WP falló para '{rewritten['title'][:60]}'"
-                    )
-            except Exception as e:
-                logger.error(f"Error generando flyer para IG: {e}")
-            finally:
-                if flyer_path and os.path.exists(flyer_path):
-                    try:
-                        os.unlink(flyer_path)
-                    except Exception:
-                        pass
+        ig_min = IG_RELEVANCE_MIN_MUNICIPAL if es_municipal else IG_CANDIDATO_MIN
+        if ig_score >= ig_min and imagen_limpia:
+            ig_encolado = database.ig_queue_add(
+                url=url,
+                title=rewritten["title"],
+                ig_caption=rewritten["instagram_caption"],
+                flyer_public_url=None,
+                relevance_score=ig_score,
+                source=source["name"],
+                image_url=imagen_limpia,
+                categoria=categoria,
+            )
+            logger.info(f"  → IG candidata: relevancia={ig_score}/10")
         else:
-            logger.info(f"  → IG omitido: score={ig_score}/10 (mínimo {IG_RELEVANCE_MIN})")
+            logger.info(f"  → IG omitido: relevancia={ig_score}/10 (mínimo {ig_min})")
 
         # 7. Registrar en DB
         database.mark_published(
@@ -463,7 +450,7 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
 
         logger.info(
             f"Publicado: WP={wp_post_id} | FB={fb_post_id} | "
-            f"IG={'en cola' if ig_encolado else 'omitido'} | WA={wa_sent}"
+            f"IG={'candidata' if ig_encolado else 'omitido'} | WA={wa_sent}"
         )
         titulos_recientes.append(rewritten["title"])
 
@@ -471,26 +458,98 @@ def process_source(source: dict, titulos_recientes: list[str], no_argentina_coun
             no_argentina_count[0] += 1
 
         processed += 1
-        time.sleep(5)
+        time.sleep(2)
 
     logger.info(f"  → {source['name']}: {processed} artículos nuevos publicados")
 
 
+def _seleccionar_ig(limit: int) -> list[dict]:
+    """
+    Puntúa las candidatas por tendencia AHORA (la cobertura crece con las horas)
+    y devuelve las mejores, intercalando municipales y generales como antes.
+    """
+    candidatas = database.ig_queue_get_candidates(max_age_hours=IG_CANDIDATO_HORAS)
+    if not candidatas:
+        return []
+    vistos = database.get_recent_titles_with_source(hours=tendencias.COBERTURA_HORAS)
+    trends = tendencias.google_trends()
+
+    municipales, generales = [], []
+    for c in candidatas:
+        score, detalle = tendencias.puntaje(
+            c["title"] or "", c.get("source", ""), c.get("relevance_score", 0), vistos, trends
+        )
+        c["trend_score"] = score
+        c["trend_detalle"] = detalle
+        if c.get("source", "") in IG_MUNICIPAL_SOURCES:
+            if (c.get("relevance_score") or 0) >= IG_RELEVANCE_MIN_MUNICIPAL:
+                municipales.append(c)
+        elif score >= IG_TREND_MIN:
+            generales.append(c)
+
+    generales.sort(key=lambda c: c["trend_score"], reverse=True)
+    municipales.sort(key=lambda c: c["trend_score"], reverse=True)
+    for c in generales[:5]:
+        logger.info(
+            f"  IG ranking: {c['trend_score']:>4} | rel={c['relevance_score']} "
+            f"| medios={len(c['trend_detalle']['medios'])} "
+            f"| trends={'sí' if c['trend_detalle']['google_trends'] else 'no'} | {c['title'][:60]}"
+        )
+
+    last_was_municipal = database.ig_queue_last_posted_source() in IG_MUNICIPAL_SOURCES
+    order = [generales, municipales] if (last_was_municipal or not municipales) else [municipales, generales]
+    result, i = [], 0
+    while len(result) < limit and (generales or municipales):
+        primary, secondary = order[i % 2], order[(i + 1) % 2]
+        result.append(primary.pop(0) if primary else secondary.pop(0))
+        i += 1
+    return result
+
+
+def _flyer_para(item: dict) -> str | None:
+    """Usa el flyer ya subido o lo genera y lo sube a WordPress."""
+    if item.get("flyer_public_url"):
+        return item["flyer_public_url"]
+    if not wordpress.wp_disponible():
+        return None
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+        flyer_path = tmp.name
+    try:
+        generate_flyer(
+            title=item["title"],
+            source_name=item.get("source", ""),
+            article_image_url=item.get("image_url"),
+            template_path=config.FLYER_TEMPLATE_PATH,
+            output_path=flyer_path,
+            categoria=item.get("categoria") or "",
+        )
+        _, flyer_url = wordpress.upload_image(
+            image_path=flyer_path,
+            filename=f"flyer-{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg",
+        )
+        if flyer_url:
+            database.ig_queue_update_flyer(item["original_url"], flyer_url, item.get("trend_score"))
+        return flyer_url
+    except Exception as e:
+        logger.error(f"Error generando flyer para IG: {e}")
+        return None
+    finally:
+        try:
+            os.unlink(flyer_path)
+        except Exception:
+            pass
+
+
 def publish_ig_queue():
     """
-    Si estamos en una ventana horaria de IG (o hay posts con >12h de espera),
-    publica los artículos más relevantes de la cola.
-    Máximo IG_MAX_PER_RUN por ciclo. Respeta el límite diario.
+    En ventana horaria de IG (hora Argentina), publica las candidatas con mayor
+    puntaje de tendencia. Máximo IG_MAX_PER_RUN por ciclo y IG_DAILY_LIMIT por día.
     """
+    if not _is_ig_window():
+        logger.debug("Fuera de ventana horaria de Instagram.")
+        return
     if not _ssl_ok():
         return  # mensaje ya logueado en _ssl_ok()
-
-    hay_posts_viejos = database.ig_queue_has_stale(min_hours=12)
-    if not _is_ig_window() and not hay_posts_viejos:
-        logger.debug("Fuera de ventana horaria de Instagram. Cola en espera.")
-        return
-    if hay_posts_viejos and not _is_ig_window():
-        logger.info("Instagram: posts con >12h en cola — publicando fuera de ventana horaria.")
 
     posts_hoy = database.ig_queue_count_today()
     restantes_dia = IG_DAILY_LIMIT - posts_hoy
@@ -498,31 +557,30 @@ def publish_ig_queue():
         logger.warning(f"Instagram: límite diario alcanzado ({posts_hoy}/{IG_DAILY_LIMIT}).")
         return
 
-    a_publicar = min(IG_MAX_PER_RUN, restantes_dia)
-    pendientes = database.ig_queue_get_pending(limit=a_publicar)
-
-    if not pendientes:
-        logger.info("Cola de Instagram vacía en esta ventana.")
+    elegidas = _seleccionar_ig(min(IG_MAX_PER_RUN, restantes_dia))
+    if not elegidas:
+        logger.info(f"Instagram: ninguna candidata supera el puntaje de tendencia ({IG_TREND_MIN}).")
         return
 
-    hora_actual = datetime.now().strftime("%H:%M")
     logger.info(
-        f"Ventana IG activa ({hora_actual}) | "
-        f"hoy={posts_hoy}/{IG_DAILY_LIMIT} | "
-        f"publicando {len(pendientes)} de {database.ig_queue_count_pending()} pendientes"
+        f"Ventana IG activa ({datetime.now(TZ_AR).strftime('%H:%M')} AR) | "
+        f"hoy={posts_hoy}/{IG_DAILY_LIMIT} | publicando {len(elegidas)}"
     )
-
-    for item in pendientes:
+    for item in elegidas:
+        flyer_url = _flyer_para(item)
+        if not flyer_url:
+            logger.warning(f"  ✗ IG sin flyer (WordPress no disponible): {item['title'][:60]}")
+            continue
         ig_post_id = instagram.post_image(
             image_path=None,
             caption=item["ig_caption"],
-            public_image_url=item["flyer_public_url"],
+            public_image_url=flyer_url,
         )
         if ig_post_id:
             database.ig_queue_mark_posted(item["original_url"], ig_post_id)
             logger.info(
                 f"  ✓ IG publicado: {item['title'][:60]} "
-                f"(score={item['relevance_score']}) ID={ig_post_id}"
+                f"(tendencia={item['trend_score']}) ID={ig_post_id}"
             )
         else:
             logger.warning(f"  ✗ IG falló: {item['title'][:60]}")
@@ -551,6 +609,14 @@ def run_cycle():
     no_argentina_count = [0]
     publicados_tanda = [0]
 
+    if not wordpress.check_wp_api():
+        logger.error(
+            "━━━ WordPress no acepta al bot (ver motivo arriba). No se procesan fuentes en este "
+            "ciclo para no gastar IA ni perder notas: quedan para el próximo. ━━━"
+        )
+        publish_ig_queue()
+        return
+
     original_process = process_source
 
     def _tracked_process(source, titulos_recientes, no_argentina_count):
@@ -563,7 +629,10 @@ def run_cycle():
             _tracked_process(source, titulos_recientes, no_argentina_count)
         except Exception as e:
             logger.error(f"Error procesando {source['name']}: {e}")
-        time.sleep(3)
+        if not wordpress.wp_disponible():
+            logger.error("WordPress bloqueado — se corta la tanda.")
+            break
+        time.sleep(1)
 
     logger.info(
         f"━━━ RESUMEN TANDA ━━━ "
