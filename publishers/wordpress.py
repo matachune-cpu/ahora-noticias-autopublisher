@@ -146,6 +146,11 @@ def create_post(
         )
         full_content = body_html + attribution
 
+        # Si hay una nota fijada a mano en la portada, no destacar notas nuevas
+        if sticky and get_pinned_post_ids() != []:
+            logger.info("WordPress: hay nota con etiqueta 'Portada fija' (o no se pudo verificar); la nota nueva no se destaca")
+            sticky = False
+
         payload = {
             "title": title,
             "content": full_content,
@@ -228,14 +233,58 @@ def set_sticky(post_id: int, sticky: bool) -> bool:
         return False
 
 
+PINNED_TAG_SLUG = "portada-fija"  # etiqueta "Portada fija" en WordPress
+
+
+def get_pinned_post_ids() -> list[int] | None:
+    """
+    IDs de las notas publicadas con la etiqueta "Portada fija" (fijadas a mano).
+    Retorna [] si no hay ninguna y None si no se pudo consultar.
+    """
+    try:
+        base = f"{config.WP_URL}/wp-json/wp/v2"
+        resp = requests.get(f"{base}/tags", headers=_auth_header(),
+                            params={"slug": PINNED_TAG_SLUG}, timeout=10)
+        resp.raise_for_status()
+        tags = resp.json()
+        if not tags:
+            return []
+        resp = requests.get(f"{base}/posts", headers=_auth_header(),
+                            params={"tags": tags[0]["id"], "per_page": 20, "status": "publish"},
+                            timeout=15)
+        resp.raise_for_status()
+        return [p["id"] for p in resp.json()]
+    except Exception as e:
+        logger.warning(f"WordPress get_pinned_post_ids error: {e}")
+        return None
+
+
 def rotate_sticky_posts(new_post_ids: list[int] = None, max_sticky: int = 4):
     """
     Mantiene el hero con los max_sticky posts más recientes.
 
-    - Si se pasan new_post_ids, los marca como sticky primero.
-    - Luego trim: quita el sticky a los más viejos (ID menor) hasta dejar solo max_sticky.
+    - Si alguna nota tiene la etiqueta "Portada fija", esa manda: queda como única
+      destacada y no se destacan notas nuevas hasta que se le quite la etiqueta.
+    - Si no, marca los new_post_ids como sticky y quita el sticky a los más viejos
+      (ID menor) hasta dejar solo max_sticky.
     - Llamable sin argumentos: solo limpia/rota los stickies existentes.
     """
+    pinned = get_pinned_post_ids()
+    if pinned is None:
+        logger.warning("WordPress: no se pudo verificar 'Portada fija'; no se tocan los destacados")
+        return
+
+    if pinned:
+        logger.info(f"WordPress: portada fija {pinned}; no se destacan notas nuevas")
+        current = get_sticky_post_ids()
+        for pid in pinned:
+            if pid not in current:
+                set_sticky(pid, True)
+        for pid in set(current) | {int(p) for p in (new_post_ids or [])}:
+            if pid not in pinned:
+                set_sticky(pid, False)
+        return
+
     # Marcar los nuevos como sticky
     if new_post_ids:
         for pid in new_post_ids:
