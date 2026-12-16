@@ -31,3 +31,5 @@ jobs:
           curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "$WP_USERNAME:$WP_APP_PASSWORD" "${WP_URL%/}/wp-json/wp/v2/tags?search=futbol&per_page=5" || echo "FALLÓ (timeout/conexión)"
           echo "--- AUTH con usuario incorrecto (para comparar)"
           curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" || echo "FALLÓ (timeout/conexión)"
+          echo "--- DETALLE 429"
+          curl -s -D - --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" | head -c 1500; echo
