@@ -3,8 +3,13 @@ name: Limpiar hero (sticky posts)
 on:
   workflow_dispatch:
     inputs:
+      post_id:
+        description: 'ID del post al que quitar el destacado (opcional — deja vacío para limpiar por cantidad)'
+        required: false
+        default: ''
+        type: string
       max:
-        description: 'Máximo de posts destacados a mantener (default: 4)'
+        description: 'Máximo de posts destacados a mantener (default: 4). Usá 0 para quitar TODOS.'
         required: false
         default: '4'
         type: string
@@ -43,4 +48,11 @@ jobs:
           EOF
 
       - name: Limpiar hero
-        run: python _limpiar_hero.py --max ${{ github.event.inputs.max || '4' }}
+        run: |
+          POST_ID="${{ github.event.inputs.post_id }}"
+          MAX="${{ github.event.inputs.max || '4' }}"
+          if [ -n "$POST_ID" ]; then
+            python _limpiar_hero.py --post-id "$POST_ID"
+          else
+            python _limpiar_hero.py --max "$MAX"
+          fi
