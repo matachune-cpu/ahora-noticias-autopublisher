@@ -474,6 +474,10 @@ def run(max_articles: int = 10):
     database.init_db()
     logger.info(f"=== Publicación sin IA — máx {max_articles} artículos ===")
 
+    if not wordpress.check_wp_api():
+        logger.error("WordPress no acepta al bot en este momento. No se procesa nada: las notas quedan para la próxima pasada.")
+        return
+
     titulos_recientes = database.get_recent_titles(hours=DEDUP_HOURS)
     logger.info(f"Deduplicador: {len(titulos_recientes)} títulos en últimas {DEDUP_HOURS}h")
 
@@ -621,11 +625,17 @@ def run(max_articles: int = 10):
                 logger.info(
                     f"  ✓ [{provincia or 'Nacional'}] [{categoria_nombre}] {titulo_final[:60]} | WP ID={wp_post_id}"
                 )
-            else:
+            elif wordpress.wp_disponible():
                 database.mark_seen(url, title, source["name"])
+            else:
+                # Hosting bloqueando al bot: la nota queda para el próximo ciclo
+                logger.error("  WordPress bloqueado — se corta la pasada.")
+                break
 
             time.sleep(2)
 
+        if not wordpress.wp_disponible():
+            break
         time.sleep(2)
 
     logger.info(f"=== Completado: {publicados} publicados ===")

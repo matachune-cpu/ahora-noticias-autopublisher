@@ -43,6 +43,14 @@ def init_db():
             conn.commit()
         except Exception:
             pass  # La columna ya existe
+        # Migración: datos para generar el flyer recién al momento de publicar
+        for col, tipo in (("image_url", "TEXT"), ("categoria", "TEXT"), ("trend_score", "REAL")):
+            try:
+                conn.execute(f"ALTER TABLE ig_queue ADD COLUMN {col} {tipo}")
+                conn.commit()
+            except Exception:
+                pass
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at)")
 
 
 def url_hash(url: str) -> str:
@@ -101,6 +109,8 @@ def ig_queue_add(
     flyer_public_url: str,
     relevance_score: int,
     source: str = "",
+    image_url: str = None,
+    categoria: str = None,
 ) -> bool:
     """
     Agrega un artículo a la cola de Instagram con su fuente de origen.
@@ -112,11 +122,11 @@ def ig_queue_add(
                 """
                 INSERT OR IGNORE INTO ig_queue
                     (url_hash, original_url, title, ig_caption,
-                     flyer_public_url, relevance_score, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                     flyer_public_url, relevance_score, source, image_url, categoria)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (url_hash(url), url, title, ig_caption,
-                 flyer_public_url, relevance_score, source),
+                 flyer_public_url, relevance_score, source, image_url, categoria),
             )
             conn.commit()
             return conn.total_changes > 0
@@ -266,3 +276,52 @@ def ig_queue_count_pending() -> int:
             "SELECT COUNT(*) FROM ig_queue WHERE posted_at IS NULL"
         ).fetchone()
         return row[0] if row else 0
+
+
+# ── Tendencias ────────────────────────────────────────────────────────────────
+
+def get_recent_titles_with_source(hours: int = 6) -> list[tuple[str, str]]:
+    """
+    (título, medio) de TODO lo visto en las últimas N horas: publicado o descartado
+    por repetido. Sirve para medir cuántos medios distintos cubren un mismo tema.
+    """
+    from datetime import timedelta
+    cutoff = (datetime.utcnow() - timedelta(hours=hours)).isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT title, source FROM articles WHERE published_at > ? AND title IS NOT NULL",
+            (cutoff,),
+        ).fetchall()
+        return [(r[0], r[1] or "") for r in rows]
+
+
+def ig_queue_get_candidates(max_age_hours: int = 8) -> list[dict]:
+    """Candidatos a Instagram aún no publicados y con menos de max_age_hours en cola."""
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(
+            """
+            SELECT * FROM ig_queue
+            WHERE posted_at IS NULL
+              AND queued_at > datetime('now', '-' || ? || ' hours')
+            ORDER BY queued_at ASC
+            """,
+            (max_age_hours,),
+        ).fetchall()]
+
+
+def ig_queue_last_posted_source() -> str:
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT source FROM ig_queue WHERE posted_at IS NOT NULL ORDER BY posted_at DESC LIMIT 1"
+        ).fetchone()
+        return (row[0] or "") if row else ""
+
+
+def ig_queue_update_flyer(url: str, flyer_public_url: str, trend_score: float):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "UPDATE ig_queue SET flyer_public_url = ?, trend_score = ? WHERE url_hash = ?",
+            (flyer_public_url, trend_score, url_hash(url)),
+        )
+        conn.commit()

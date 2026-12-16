@@ -2,7 +2,7 @@ name: Ahora Noticias - Autopublicador
 
 on:
   schedule:
-    - cron: '*/30 * * * *'   # cada 30 minutos
+    - cron: '*/15 * * * *'   # cada 15 minutos (respaldo; el disparador principal es cron-job.org)
   workflow_dispatch:           # también se puede ejecutar manualmente
 
 concurrency:
@@ -47,7 +47,7 @@ jobs:
           WA_PHONE_NUMBER_ID=${{ secrets.WA_PHONE_NUMBER_ID }}
           WA_CHANNEL_ID=${{ secrets.WA_CHANNEL_ID }}
           WA_API_TOKEN=${{ secrets.WA_API_TOKEN }}
-          CHECK_INTERVAL_MINUTES=30
+          CHECK_INTERVAL_MINUTES=15
           MAX_ARTICLES_PER_RUN=3
           FLYER_TEMPLATE_PATH=templates/flyer_base.png
           EOF
@@ -59,7 +59,7 @@ jobs:
         run: |
           git config user.name "Ahora Noticias Bot"
           git config user.email "bot@ahoranoticias.com.ar"
-          git add published_articles.db
+          git add published_articles.db wp_terms_cache.json
           git diff --staged --quiet || git commit -m "DB actualizada [skip ci]"
           git pull --rebase origin main
           git push

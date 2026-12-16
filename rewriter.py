@@ -175,5 +175,7 @@ TEXTO ORIGINAL:
 
     except Exception as e:
         # Fallback NUNCA publica contenido crudo — siempre descarta.
+        # Errores de la API (503 sobrecarga, 429 cuota, timeouts) son temporales:
+        # se marcan para que main.py NO dé la nota por vista y la reintente.
         logger.error(f"Rewriter error para '{title[:60]}': {e}")
-        return _RESULTADO_NO_PUBLICABLE
+        return {**_RESULTADO_NO_PUBLICABLE, "error_temporal": True}
