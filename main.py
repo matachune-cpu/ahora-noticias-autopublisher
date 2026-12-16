@@ -604,6 +604,12 @@ def run_cycle():
     logger.info(f"Iniciando ciclo: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
     titulos_recientes = database.get_recent_titles(hours=DEDUP_HOURS)
+    # Notas que ya publicó el bot de fútbol (futbol.py): no repetirlas desde Infobae, Clarín, etc.
+    try:
+        import futbol
+        titulos_recientes += futbol._titulos_db(futbol.FUTBOL_DB, DEDUP_HOURS)
+    except Exception as e:
+        logger.debug(f"No se pudieron leer títulos de fútbol: {e}")
     logger.info(f"Deduplicador cargado: {len(titulos_recientes)} títulos de las últimas {DEDUP_HOURS}h")
 
     no_argentina_count = [0]

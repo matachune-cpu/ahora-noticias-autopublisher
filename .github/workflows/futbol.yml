@@ -1,0 +1,78 @@
+name: Fútbol argentino (cobertura AFA)
+
+on:
+  schedule:
+    - cron: '10,40 * * * *'    # cada 30 minutos, desfasado del autopublicador general
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: 'Solo mostrar fuentes y temas (sin IA ni WordPress)'
+        required: false
+        default: false
+        type: boolean
+  pull_request:                # prueba de fuentes cuando se cambia el código de fútbol
+    paths:
+      - 'futbol.py'
+      - 'run_futbol.py'
+      - '.github/workflows/futbol.yml'
+
+concurrency:
+  group: futbol
+  cancel-in-progress: false
+
+jobs:
+  futbol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Habilitar Node.js 24
+        run: echo "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true" >> $GITHUB_ENV
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Crear archivo .env desde secretos
+        run: |
+          cat > .env << EOF
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+          WP_URL=${{ secrets.WP_URL }}
+          WP_USERNAME=${{ secrets.WP_USERNAME }}
+          WP_APP_PASSWORD=${{ secrets.WP_APP_PASSWORD }}
+          GOOGLE_SEARCH_API_KEY=${{ secrets.GOOGLE_SEARCH_API_KEY }}
+          GOOGLE_SEARCH_CX=${{ secrets.GOOGLE_SEARCH_CX }}
+          EOF
+
+      - name: Simular (pull request o pedido manual)
+        if: github.event_name == 'pull_request' || github.event.inputs.simular == 'true'
+        run: python run_futbol.py --simular
+
+      - name: Publicar notas de fútbol
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.simular != 'true')
+        run: python run_futbol.py
+
+      - name: Guardar base de fútbol en el repo
+        if: github.event_name != 'pull_request' && github.event.inputs.simular != 'true'
+        run: |
+          git config user.name "Ahora Noticias Bot"
+          git config user.email "bot@ahoranoticias.com.ar"
+          git add futbol_articles.db
+          git diff --staged --quiet && exit 0
+          git commit -m "DB fútbol actualizada [skip ci]"
+          git checkout -- . 2>/dev/null || true
+          for i in 1 2 3 4; do
+            git pull --rebase origin main && git push && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
