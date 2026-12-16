@@ -32,4 +32,4 @@ jobs:
           echo "--- AUTH con usuario incorrecto (para comparar)"
           curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" || echo "FALLÓ (timeout/conexión)"
           echo "--- DETALLE 429"
-          curl -s -D - --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" | head -c 1500; echo
+          curl -s -D - --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" > /tmp/b.html; grep -oiE "<title>[^<]*|ferozo|donweb|imunify|sucuri|captcha|challenge|cloudflare|hostinger|bot[- ]?protect[a-z]*|anti-?bot|wordfence|blocked|bloque[a-z]*|security" /tmp/b.html | sort | uniq -c
