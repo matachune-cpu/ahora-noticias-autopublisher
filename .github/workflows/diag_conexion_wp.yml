@@ -12,6 +12,8 @@ jobs:
       - name: Probar conexión
         env:
           WP_URL: ${{ secrets.WP_URL }}
+          WP_USERNAME: ${{ secrets.WP_USERNAME }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
         run: |
           echo "IP del runner: $(curl -s --max-time 10 https://api.ipify.org)"
           for ua in "python-requests/2.32.3" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"; do
@@ -22,3 +24,10 @@ jobs:
           done
           echo "--- DNS"; getent hosts ahoranoticias.com.ar
           echo "--- TCP 443"; timeout 10 bash -c 'cat < /dev/null > /dev/tcp/ahoranoticias.com.ar/443' && echo "TCP OK" || echo "TCP FALLÓ"
+          echo "--- AUTH GET users/me"
+          curl -s -o /tmp/me.txt -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "$WP_USERNAME:$WP_APP_PASSWORD" "${WP_URL%/}/wp-json/wp/v2/users/me?_fields=id,name" || echo "FALLÓ (timeout/conexión)"
+          head -c 200 /tmp/me.txt; echo
+          echo "--- AUTH GET tags search"
+          curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "$WP_USERNAME:$WP_APP_PASSWORD" "${WP_URL%/}/wp-json/wp/v2/tags?search=futbol&per_page=5" || echo "FALLÓ (timeout/conexión)"
+          echo "--- AUTH con usuario incorrecto (para comparar)"
+          curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 40 -u "noexiste:xxxx xxxx" "${WP_URL%/}/wp-json/wp/v2/users/me" || echo "FALLÓ (timeout/conexión)"
