@@ -566,3 +566,10 @@ Simplicidad y costo cero. SQLite es un archivo único que se incluye directament
 ---
 
 *Documento generado en Mayo 2026 · Sistema desarrollado para Ahora Noticias · ahoranoticias.com.ar*
+
+## Nota fija en la portada
+
+La nota grande de la home es la entrada destacada (sticky) más reciente. Para fijar una a mano
+y que los scripts automáticos no la reemplacen, agregale la etiqueta **Portada fija**
+(slug `portada-fija`) en WordPress. Mientras alguna nota tenga esa etiqueta, `rotate_sticky_posts`
+la deja como única destacada y no destaca notas nuevas. Al quitarle la etiqueta vuelve la rotación automática.
