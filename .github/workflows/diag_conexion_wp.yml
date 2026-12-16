@@ -1,0 +1,24 @@
+name: Diagnóstico conexión WordPress
+on:
+  push:
+    branches: [claude/project-thread-y03275]
+    paths: ['.github/workflows/diag_conexion_wp.yml']
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probar conexión
+        env:
+          WP_URL: ${{ secrets.WP_URL }}
+        run: |
+          echo "IP del runner: $(curl -s --max-time 10 https://api.ipify.org)"
+          for ua in "python-requests/2.32.3" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"; do
+            for path in "/" "/wp-json/wp/v2/posts?per_page=1&_fields=id"; do
+              echo "--- UA=$ua PATH=$path"
+              curl -s -o /dev/null -w "code=%{http_code} time=%{time_total}s\n" --max-time 20 -A "$ua" "${WP_URL%/}$path" || echo "FALLÓ (timeout/conexión)"
+            done
+          done
+          echo "--- DNS"; getent hosts ahoranoticias.com.ar
+          echo "--- TCP 443"; timeout 10 bash -c 'cat < /dev/null > /dev/tcp/ahoranoticias.com.ar/443' && echo "TCP OK" || echo "TCP FALLÓ"
