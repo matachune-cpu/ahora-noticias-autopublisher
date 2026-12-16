@@ -56,43 +56,56 @@ CATEGORIA = "Deportes"
 # ════════════════════════════════════════════════════════════════════════════
 FUENTES = [
     # Institucionales
-    {"name": "AFA", "url": "https://www.afa.com.ar/es/posts",
-     "scrape_selector": "a[href*='/es/posts/']", "oficial": True, "max": 8},
-    {"name": "Liga Profesional", "rss": "https://www.ligaprofesional.ar/feed/",
-     "url": "https://www.ligaprofesional.ar", "scrape_selector": "a[href*='ligaprofesional.ar/']",
+    {"name": "Liga Profesional", "rss": ["https://www.ligaprofesional.ar/feed/"], "oficial": True, "max": 8},
+    {"name": "AFA", "rss": ["https://www.afa.com.ar/es/feed", "https://www.afa.com.ar/feed"],
+     "url": "https://www.afa.com.ar/es/posts", "scrape_selector": "a[href*='/posts/']",
      "oficial": True, "max": 8},
 
     # Medios deportivos nacionales
-    {"name": "Olé", "rss": "https://www.ole.com.ar/rss/ultimas-noticias/", "max": 15},
-    {"name": "TyC Sports", "rss": "https://www.tycsports.com/rss.xml",
-     "url": "https://www.tycsports.com/futbol-argentino.html",
-     "scrape_selector": "a[href*='/futbol-argentino/'], a[href*='/seleccion-argentina/'], a[href*='/ascenso/']",
+    {"name": "Olé", "rss": ["https://www.ole.com.ar/rss/ultimas-noticias/"], "filtrar": True, "max": 20},
+    {"name": "Bolavip", "rss": ["https://bolavip.com/ar/rss/feed"], "filtrar": True, "max": 15},
+    {"name": "TyC Sports", "rss": ["https://www.tycsports.com/rss/futbol-argentino.xml",
+                                  "https://www.tycsports.com/rss/ultimas-noticias.xml",
+                                  "https://www.tycsports.com/feed"],
+     "url": "https://www.tycsports.com",
+     "scrape_selector": "a[href*='/futbol-argentino/'], a[href*='/seleccion-argentina/'], "
+                        "a[href*='/ascenso/'], a[href*='/boca-juniors/'], a[href*='/river-plate/']",
      "max": 15},
-    {"name": "ESPN", "rss": "https://www.espn.com.ar/espn/rss/futbol/news", "filtrar": True, "max": 12},
-    {"name": "Bolavip", "rss": "https://bolavip.com/ar/rss/feed", "filtrar": True, "max": 12},
-    {"name": "Doble Amarilla", "rss": "https://www.dobleamarilla.com.ar/feed/", "max": 10},
-    {"name": "Solo Ascenso", "rss": "https://www.soloascenso.com.ar/feed/", "max": 10},
-
-    # Deportes de diarios nacionales
-    {"name": "Infobae", "rss": "https://www.infobae.com/arc/outboundfeeds/rss/category/deportes/",
+    {"name": "ESPN", "rss": ["https://www.espn.com.ar/espn/rss/news",
+                            "https://espndeportes.espn.com/espn/rss/futbol/news"],
      "filtrar": True, "max": 15},
-    {"name": "La Nación", "rss": "https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/deportes/",
+    {"name": "TN Deportes", "rss": ["https://tn.com.ar/arc/outboundfeeds/rss/category/deportes/"],
      "filtrar": True, "max": 12},
-    {"name": "Clarín", "rss": "https://www.clarin.com/rss/deportes/", "filtrar": True, "max": 12},
-    {"name": "Página 12", "rss": "https://www.pagina12.com.ar/rss/secciones/deportes/notas",
+    {"name": "442", "rss": ["https://442.perfil.com/feed", "https://442.perfil.com/rss/ultimo-momento.xml"],
+     "filtrar": True, "max": 12},
+    {"name": "Doble Amarilla", "rss": ["https://www.dobleamarilla.com.ar/rss/ultimas-noticias.xml",
+                                      "https://www.dobleamarilla.com.ar/rss"],
+     "url": "https://www.dobleamarilla.com.ar", "scrape_selector": "article a, h2 a",
+     "filtrar": True, "max": 10},
+    {"name": "Solo Ascenso", "rss": ["https://www.soloascenso.com.ar/rss", "https://soloascenso.com.ar/feed/"],
+     "url": "https://www.soloascenso.com.ar", "scrape_selector": "article a, h2 a",
      "filtrar": True, "max": 10},
 
+    # Deportes de diarios nacionales
+    {"name": "Infobae", "rss": ["https://www.infobae.com/arc/outboundfeeds/rss/category/deportes/"],
+     "filtrar": True, "max": 20},
+    {"name": "La Nación", "rss": ["https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/deportes/"],
+     "filtrar": True, "max": 15},
+    {"name": "Clarín", "rss": ["https://www.clarin.com/rss/deportes/"], "filtrar": True, "max": 15},
+    {"name": "Página 12", "rss": ["https://www.pagina12.com.ar/arc/outboundfeeds/rss/category/deportes/",
+                                 "https://www.pagina12.com.ar/rss/portada"],
+     "filtrar": True, "max": 12},
+
     # Interior (clubes de cada provincia, Federal A y ligas regionales)
-    {"name": "El Liberal", "url": "https://www.elliberal.com.ar/seccion/deportes",
-     "scrape_selector": "a[href*='/nota/']", "filtrar": True, "max": 8},
-    {"name": "La Voz", "rss": "https://www.lavoz.com.ar/arc/outboundfeeds/rss/category/deportes/",
+    {"name": "El Liberal", "url": "https://www.elliberal.com.ar",
+     "scrape_selector": "a[href*='/nota/']", "filtrar": True, "max": 30},
+    {"name": "La Voz", "rss": ["https://www.lavoz.com.ar/feed/"], "filtrar": True, "max": 30},
+    {"name": "La Capital", "rss": ["https://www.lacapital.com.ar/rss/ovacion", "https://www.lacapital.com.ar/rss/"],
+     "filtrar": True, "max": 30},
+    {"name": "La Gaceta", "rss": ["https://www.lagaceta.com.ar/rss/"], "filtrar": True, "max": 30},
+    {"name": "Los Andes", "rss": ["https://www.losandes.com.ar/feed/"], "filtrar": True, "max": 30},
+    {"name": "Diario de Cuyo", "rss": ["https://www.diariodecuyo.com.ar/rss/pages/pasion-deportiva.xml"],
      "filtrar": True, "max": 8},
-    {"name": "La Capital", "rss": "https://www.lacapital.com.ar/rss/ovacion.xml", "filtrar": True, "max": 8},
-    {"name": "La Gaceta", "rss": "https://www.lagaceta.com.ar/rss/deportes.xml", "filtrar": True, "max": 8},
-    {"name": "Los Andes", "rss": "https://www.losandes.com.ar/arc/outboundfeeds/rss/category/deportes/",
-     "filtrar": True, "max": 8},
-    {"name": "Diario de Cuyo", "rss": "https://www.diariodecuyo.com.ar/rss/pages/pasion-deportiva.xml",
-     "filtrar": True, "max": 6},
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -247,8 +260,8 @@ def _similitud(a: str, b: str) -> float:
 
 # ── Lectura de fuentes ───────────────────────────────────────────────────────
 
-def _leer_rss(fuente: dict) -> list[dict]:
-    resp = requests.get(fuente["rss"], headers=HEADERS, timeout=15)
+def _leer_rss(fuente: dict, url: str) -> list[dict]:
+    resp = requests.get(url, headers=HEADERS, timeout=15)
     resp.raise_for_status()
     feed = feedparser.parse(resp.content)
     items = []
@@ -289,11 +302,16 @@ def _leer_portada(fuente: dict) -> list[dict]:
 
 def leer_fuente(fuente: dict) -> list[dict]:
     items = []
-    if fuente.get("rss"):
+    # Se prueban los RSS en orden; el primero que trae notas gana
+    for url in fuente.get("rss") or []:
         try:
-            items = _leer_rss(fuente)
+            items = _leer_rss(fuente, url)
         except Exception as e:
             logger.warning(f"  {fuente['name']}: RSS falló ({e})")
+            continue
+        if items:
+            break
+        logger.warning(f"  {fuente['name']}: RSS sin notas ({url})")
     if not items and fuente.get("scrape_selector"):
         try:
             items = _leer_portada(fuente)
