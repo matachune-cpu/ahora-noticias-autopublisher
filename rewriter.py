@@ -185,6 +185,13 @@ TEXTO ORIGINAL:
 # FÚTBOL ARGENTINO — nota propia a partir de varios medios (acuerdo AFA)
 # ════════════════════════════════════════════════════════════════════════════
 
+def _exterior_pasaporte() -> str:
+    from equipos_pasaporte import EQUIPOS
+    return ", ".join(e["etiqueta"] for e in EQUIPOS if e["lista"] in ("Exterior", "Selecciones"))
+
+_EXTERIOR_PASAPORTE = _exterior_pasaporte()
+
+
 def rewrite_futbol(fuentes: list[dict]) -> dict:
     """
     fuentes: [{"source", "url", "title", "text"}, ...] — notas de distintos medios
@@ -201,7 +208,7 @@ def rewrite_futbol(fuentes: list[dict]) -> dict:
 Abajo hay {len(fuentes)} nota(s) de distintos medios sobre el mismo hecho. Usalas solo como material de consulta.
 
 1) Decidi si es publicable. es_publicable=false si:
-   - NO es sobre futbol argentino. SI cuenta: Liga Profesional, Primera Nacional y todo el ascenso, Torneo Federal y ligas regionales, futbol femenino, Copa Argentina, clubes argentinos en copas internacionales, Seleccion Argentina de todas las categorias, AFA, y futbolistas o tecnicos argentinos en el exterior. NO cuenta: otros deportes, ligas extranjeras sin protagonista argentino.
+   - NO es sobre futbol argentino. SI cuenta: Liga Profesional, Primera Nacional y todo el ascenso, Torneo Federal y ligas regionales, futbol femenino, Copa Argentina, clubes argentinos en copas internacionales, Seleccion Argentina de todas las categorias, AFA, y futbolistas o tecnicos argentinos en el exterior. Tambien cuentan los clubes y selecciones del exterior que cubrimos por el Pasaporte del Hincha: {_EXTERIOR_PASAPORTE}. NO cuenta: otros deportes, ligas y equipos extranjeros que no esten en esa lista y no tengan protagonista argentino.
    - Es publicidad, apuestas, una lista de resultados sin contexto, o el texto esta cortado o detras de paywall.
    - No hay informacion suficiente para una nota de al menos 4 parrafos.
 
