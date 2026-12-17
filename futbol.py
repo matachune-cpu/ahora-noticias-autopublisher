@@ -332,8 +332,12 @@ def leer_fuente(fuente: dict) -> list[dict]:
         i["oficial"] = bool(fuente.get("oficial"))
     return items
 
+EQUIPOS_FORZADOS: list[str] = []   # run_futbol.py --equipos "A,B": prueba esos en vez de la rotación
+
 def equipos_del_ciclo(n: int = EQUIPOS_POR_CICLO) -> list[dict]:
     """Los equipos que tocan en esta media hora (rotación fija sobre la lista)."""
+    if EQUIPOS_FORZADOS:
+        return [e for e in EQUIPOS_PASAPORTE if e["etiqueta"] in EQUIPOS_FORZADOS]
     slot = int(time.time() // 1800)
     total = len(EQUIPOS_PASAPORTE)
     inicio = (slot * n) % total
@@ -407,6 +411,7 @@ def buscar_equipo(eq: dict) -> list[dict]:
         except Exception as e:
             logger.warning(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} falló ({e})")
             continue
+        logger.info(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} trajo {len(items)}")
         if items:
             break
     propios = []
