@@ -2,6 +2,7 @@
 Un ciclo de cobertura de fútbol argentino (ver futbol.py). Usado por futbol.yml.
     python run_futbol.py            # publica
     python run_futbol.py --simular  # solo lista fuentes y temas, sin IA ni WordPress
+    python run_futbol.py --simular --equipos "Boca Juniors,Douglas Haig"  # prueba la búsqueda de esos equipos
 """
 import logging
 import platform
@@ -22,6 +23,9 @@ if platform.system() != "Windows":
     signal.alarm(16 * 60)
 
 import futbol
+
+if "--equipos" in sys.argv:
+    futbol.EQUIPOS_FORZADOS = [e.strip() for e in sys.argv[sys.argv.index("--equipos") + 1].split(",")]
 
 if "--simular" in sys.argv:
     futbol.simular()
