@@ -370,9 +370,39 @@ def get_pinned_post_ids() -> list[int] | None:
         return None
 
 
+FUTBOL_TAG_ID = 234        # etiqueta "Fútbol"
+DEPORTES_CATEGORY_ID = 66  # categoría "Deportes"
+
+
+def _es_futbol(post_ids: list[int]) -> set[int] | None:
+    """
+    De post_ids, devuelve los que son de fútbol/deportes (etiqueta Fútbol o
+    categoría Deportes). None si no se pudo consultar.
+    """
+    if not post_ids:
+        return set()
+    try:
+        resp = requests.get(
+            f"{config.WP_URL}/wp-json/wp/v2/posts", headers=_auth_header(),
+            params={"include": ",".join(str(int(p)) for p in post_ids),
+                    "per_page": 100, "_fields": "id,tags,categories"},
+            timeout=15)
+        resp.raise_for_status()
+        return {p["id"] for p in resp.json()
+                if FUTBOL_TAG_ID in p.get("tags", [])
+                or DEPORTES_CATEGORY_ID in p.get("categories", [])}
+    except Exception as e:
+        logger.warning(f"WordPress _es_futbol error: {e}")
+        return None
+
+
 def rotate_sticky_posts(new_post_ids: list[int] = None, max_sticky: int = 4):
     """
     Mantiene el hero con los max_sticky posts más recientes.
+
+    - Fútbol/Deportes no se destaca en la portada (pedido de Esteban, 17-dic-2026):
+      se publica igual pero sin sticky. Si una nota de fútbol es prioridad
+      nacional, se fija a mano con la etiqueta "Portada fija".
 
     - Si alguna nota tiene la etiqueta "Portada fija", esa manda: queda como única
       destacada y no se destacan notas nuevas hasta que se le quite la etiqueta.
@@ -396,14 +426,26 @@ def rotate_sticky_posts(new_post_ids: list[int] = None, max_sticky: int = 4):
                 set_sticky(pid, False)
         return
 
-    # Marcar los nuevos como sticky
-    if new_post_ids:
-        for pid in new_post_ids:
-            if set_sticky(pid, True):
-                logger.info(f"WordPress: post ID={pid} marcado como destacado")
+    # Marcar los nuevos como sticky (salvo fútbol/deportes)
+    nuevos = [int(p) for p in (new_post_ids or [])]
+    futbol = _es_futbol(nuevos)
+    if futbol is None:
+        logger.warning("WordPress: no se pudo verificar si las notas son de fútbol; no se destacan")
+        nuevos = []
+    for pid in nuevos:
+        if pid in futbol:
+            logger.info(f"WordPress: post ID={pid} es de fútbol/deportes; no se destaca")
+            continue
+        if set_sticky(pid, True):
+            logger.info(f"WordPress: post ID={pid} marcado como destacado")
 
-    # Obtener lista actualizada de todos los stickies
+    # Obtener lista actualizada de todos los stickies y sacar fútbol/deportes
     current = get_sticky_post_ids()
+    futbol_actual = _es_futbol(current) or set()
+    for pid in futbol_actual:
+        if set_sticky(pid, False):
+            logger.info(f"WordPress: sticky quitado a post ID={pid} (fútbol/deportes)")
+    current = [p for p in current if p not in futbol_actual]
     if len(current) <= max_sticky:
         return
 
