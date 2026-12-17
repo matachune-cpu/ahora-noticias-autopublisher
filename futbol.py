@@ -403,32 +403,53 @@ def _abrir_link_google(link: str) -> str:
         logger.warning(f"  No se pudo abrir el link de Google Noticias ({e})")
     return ""
 
+def _clave_busqueda(eq: dict) -> str:
+    """Palabra corta que alcanza para aceptar un resultado de la búsqueda de ESE equipo:
+    "Brasil" para la Selección de Brasil, "Escorpión" para Escorpión de Río Gallegos."""
+    e = eq["etiqueta"]
+    if e.startswith("Selección de "):
+        return e[len("Selección de "):]
+    if eq["lista"] in ("Torneo Federal A", "Torneo Federal Amateur") and " de " in e:
+        base = e.split(" de ")[0]
+        if len(base) >= 5 and base.split()[0] not in ("Independiente", "Racing", "Talleres", "Huracán",
+                                                      "Estudiantes", "Gimnasia", "Ferro", "Quilmes"):
+            return base
+    return ""
+
+def _es_del_equipo(eq: dict, texto: str) -> bool:
+    if eq["etiqueta"] in detectar_clubes(texto):
+        return True
+    clave = _clave_busqueda(eq)
+    if not clave or not parece_futbol(texto):
+        return False
+    return re.search(r"(?<![\w])" + re.escape(_sin_tildes(clave)) + r"(?![\w])",
+                     _sin_tildes(texto), re.IGNORECASE) is not None
+
 def buscar_equipo(eq: dict) -> list[dict]:
-    """Noticias recientes que nombran al equipo (Bing Noticias; si falla, Google Noticias)."""
-    items = []
+    """Noticias recientes que nombran al equipo (Bing Noticias; si no trae nada útil, Google Noticias)."""
+    propios = []
     for buscador in (_buscar_bing, _buscar_google):
         try:
             items = buscador(eq["busqueda"])
         except Exception as e:
             logger.warning(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} falló ({e})")
             continue
-        logger.info(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} trajo {len(items)}")
-        if items:
-            break
-    propios = []
-    for it in items:
-        if not it["url"] or not it["title"] or "ahoranoticias.com.ar" in it["url"]:
-            continue
-        if eq["etiqueta"] not in detectar_clubes(it["title"] + " " + it["summary"][:400]):
-            continue
-        it["url"] = _abrir_link_google(it["url"])
-        if not it["url"] or _url_vista(it["url"]):
-            continue
-        it["source"] = it.pop("medio") or f"Búsqueda {eq['etiqueta']}"
-        it["oficial"] = False
-        it["equipo"] = eq["etiqueta"]
-        propios.append(it)
-        if len(propios) >= NOTAS_POR_EQUIPO:
+        for it in items:
+            if not it["url"] or not it["title"] or "ahoranoticias.com.ar" in it["url"]:
+                continue
+            if not _es_del_equipo(eq, it["title"] + " " + it["summary"][:400]):
+                continue
+            it["url"] = _abrir_link_google(it["url"])
+            if not it["url"] or _url_vista(it["url"]):
+                continue
+            it["source"] = it.pop("medio") or f"Búsqueda {eq['etiqueta']}"
+            it["oficial"] = False
+            it["equipo"] = eq["etiqueta"]
+            propios.append(it)
+            if len(propios) >= NOTAS_POR_EQUIPO:
+                break
+        logger.info(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} trajo {len(items)}, sirven {len(propios)}")
+        if propios:
             break
     return propios
 
@@ -604,6 +625,10 @@ def run():
                 break
 
         clubes = detectar_clubes(nota["title"] + " " + nota["body_html"])
+        # El equipo que se buscó lleva su etiqueta aunque la nota lo nombre corto ("Brasil")
+        for it in tema:
+            if it.get("equipo") and it["equipo"] not in clubes:
+                clubes.append(it["equipo"])
         nombres = [TAG_FUTBOL] + clubes + [t for t in nota.get("tags", []) if t not in clubes]
         tag_ids = [tag_futbol] if tag_futbol else []
         for n in nombres[1:8]:
