@@ -198,7 +198,7 @@ def rewrite_futbol(fuentes: list[dict]) -> dict:
     )
     prompt = f"""Sos redactor de la seccion Futbol de Ahora Noticias, diario argentino con sede en Santiago del Estero. Tus notas tambien las toma la AFA, asi que tienen que ser precisas, neutrales con todos los clubes y bien escritas.
 
-Abajo hay {len(fuentes)} nota(s) de distintos medios ({nombres}) sobre el mismo hecho.
+Abajo hay {len(fuentes)} nota(s) de distintos medios sobre el mismo hecho. Usalas solo como material de consulta.
 
 1) Decidi si es publicable. es_publicable=false si:
    - NO es sobre futbol argentino. SI cuenta: Liga Profesional, Primera Nacional y todo el ascenso, Torneo Federal y ligas regionales, futbol femenino, Copa Argentina, clubes argentinos en copas internacionales, Seleccion Argentina de todas las categorias, AFA, y futbolistas o tecnicos argentinos en el exterior. NO cuenta: otros deportes, ligas extranjeras sin protagonista argentino.
@@ -206,9 +206,10 @@ Abajo hay {len(fuentes)} nota(s) de distintos medios ({nombres}) sobre el mismo 
    - No hay informacion suficiente para una nota de al menos 4 parrafos.
 
 2) Si es publicable, escribi UNA nota original:
-   - Con tus palabras, en espanol rioplatense, sin copiar frases de los medios.
-   - Cruza los datos de todos los medios. Si un medio aporta un dato que otro no, sumalo. Si se contradicen, decilo.
-   - Atribui los datos clave al medio que los informo, dentro del texto ("segun informo Ole", "de acuerdo con TyC Sports"). Los comunicados de AFA o de la Liga se citan como fuente oficial.
+   - Redactada de cero con tus palabras, en espanol rioplatense, sin copiar frases de los medios.
+   - Cruza los datos de todos los textos. Si uno aporta un dato que otro no, sumalo. Si se contradicen, usa el dato mas firme o aclara que todavia no esta confirmado.
+   - Es una nota PROPIA de Ahora Noticias: NO nombres ni cites a los medios de los que salio la informacion (nada de "segun Ole", "informo TyC Sports", "de acuerdo con Infobae") y no pongas lista de fuentes.
+   - Las declaraciones se atribuyen solo a quien las dijo y donde las dijo sin nombrar al medio ("dijo en conferencia de prensa", "declaro en una entrevista", "publico en sus redes"). NUNCA des a entender que las dijo a Ahora Noticias ni inventes una entrevista propia. Los comunicados oficiales de AFA, la Liga o los clubes se pueden nombrar como tales.
    - Agrega contexto que este EN LOS TEXTOS (posicion en la tabla, proximo partido, antecedentes). NUNCA inventes resultados, fechas, cifras, declaraciones ni nombres que no aparezcan en los textos.
    - Titulo informativo y atractivo, sin clickbait ni signos de exclamacion. Maximo 110 caracteres.
    - Bajada de una oracion con el dato principal.

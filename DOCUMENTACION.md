@@ -578,7 +578,7 @@ la deja como única destacada y no destaca notas nuevas. Al quitarle la etiqueta
 
 - `futbol.py` + `run_futbol.py`, workflow `futbol.yml` cada 30 minutos (min 10 y 40).
 - Lee Liga Profesional, AFA, Olé, TyC Sports, Bolavip, 442, Solo Ascenso, las secciones de deportes de Infobae, La Nación y Clarín, El Liberal, La Gaceta y Diario de Cuyo.
-- Agrupa las notas del mismo hecho y escribe una sola nota propia que cruza hasta 3 medios y los cita (`rewriter.rewrite_futbol`).
+- Agrupa las notas del mismo hecho y escribe una sola nota propia de Ahora Noticias con datos de hasta 3 medios, sin citarlos (`rewriter.rewrite_futbol`).
 - Publica en Deportes con la etiqueta "Fútbol" y la de cada club detectado (`futbol.CLUBES`).
 - Topes: `MAX_POR_CICLO` (6) y `MAX_POR_DIA` (100). Base propia `futbol_articles.db`; el bot general la lee para no repetir temas.
 - Para ver qué fuentes responden sin publicar nada: Actions → "Fútbol argentino" → Run workflow con "simular".

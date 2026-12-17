@@ -233,13 +233,17 @@ def create_post(
     categories: list = None,
     tags: list = None,
     fuentes: list = None,
+    sin_fuente: bool = False,
 ) -> str | None:
     """
     Crea un post en WordPress.
     Retorna (post_id, post_url) o (None, None) si falla.
     """
     try:
-        if fuentes and len(fuentes) > 1:
+        if sin_fuente:
+            # Nota propia de Ahora Noticias (fútbol): sin pie de fuentes
+            attribution = ""
+        elif fuentes and len(fuentes) > 1:
             # Nota armada con varios medios: se cita a todos
             links = ", ".join(
                 f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in fuentes

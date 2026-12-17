@@ -8,7 +8,7 @@ tiempo. En cada ciclo:
   2. Agrupa las notas que hablan del mismo hecho y ordena los temas por
      cantidad de medios que los cubren (más medios = más importante).
   3. Por cada tema nuevo, junta el texto de hasta 3 medios y la IA escribe UNA
-     nota propia que cruza los datos, agrega contexto y cita a cada medio.
+     nota propia de Ahora Noticias, redactada de cero y sin citar a los medios.
   4. Publica en WordPress en Deportes, con la etiqueta "Fútbol" y la de cada
      club que aparece en la nota.
 
@@ -486,7 +486,7 @@ def run():
             featured_media_id=media_id,
             categories=[cat_id] if cat_id else None,
             tags=tag_ids or None,
-            fuentes=[(t["source"], t["url"]) for t in textos],
+            sin_fuente=True,
         )
         if not post_id:
             logger.error(f"  WordPress falló: '{nota['title'][:60]}' queda para el próximo ciclo.")
