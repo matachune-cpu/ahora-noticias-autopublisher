@@ -58,7 +58,7 @@ jobs:
       - name: Simular (pull request o pedido manual)
         if: github.event_name == 'pull_request' || github.event.inputs.simular == 'true'
         run: |
-          python run_futbol.py --simular
+          python _dbg_busqueda.py
           python run_futbol.py --simular --equipos "Boca Juniors,Selección de Brasil,Real Madrid,Douglas Haig,Sarmiento de La Banda,Olympiacos,Club América"
 
       - name: Publicar notas de fútbol
