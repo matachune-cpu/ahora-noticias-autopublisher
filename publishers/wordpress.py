@@ -232,16 +232,24 @@ def create_post(
     sticky: bool = False,
     categories: list = None,
     tags: list = None,
+    fuentes: list = None,
 ) -> str | None:
     """
     Crea un post en WordPress.
     Retorna (post_id, post_url) o (None, None) si falla.
     """
     try:
-        attribution = (
-            f'<p><em>Fuente original: <a href="{original_url}" target="_blank" rel="noopener">'
-            f"{source_name}</a></em></p>"
-        )
+        if fuentes and len(fuentes) > 1:
+            # Nota armada con varios medios: se cita a todos
+            links = ", ".join(
+                f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in fuentes
+            )
+            attribution = f"<p><em>Fuentes: {links}</em></p>"
+        else:
+            attribution = (
+                f'<p><em>Fuente original: <a href="{original_url}" target="_blank" rel="noopener">'
+                f"{source_name}</a></em></p>"
+            )
         full_content = body_html + attribution
 
         # Si hay una nota fijada a mano en la portada, no destacar notas nuevas

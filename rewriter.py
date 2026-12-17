@@ -179,3 +179,86 @@ TEXTO ORIGINAL:
         # se marcan para que main.py NO dé la nota por vista y la reintente.
         logger.error(f"Rewriter error para '{title[:60]}': {e}")
         return {**_RESULTADO_NO_PUBLICABLE, "error_temporal": True}
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# FÚTBOL ARGENTINO — nota propia a partir de varios medios (acuerdo AFA)
+# ════════════════════════════════════════════════════════════════════════════
+
+def rewrite_futbol(fuentes: list[dict]) -> dict:
+    """
+    fuentes: [{"source", "url", "title", "text"}, ...] — notas de distintos medios
+    sobre el mismo hecho. Devuelve una nota original que cruza los datos y cita
+    a cada medio, o es_publicable=False si no es fútbol argentino o no alcanza.
+    """
+    nombres = ", ".join(f["source"] for f in fuentes)
+    bloques = "\n\n".join(
+        f"=== MEDIO {i}: {f['source']} ===\nTITULO: {f['title']}\nTEXTO:\n{f['text'][:7000]}"
+        for i, f in enumerate(fuentes, 1)
+    )
+    prompt = f"""Sos redactor de la seccion Futbol de Ahora Noticias, diario argentino con sede en Santiago del Estero. Tus notas tambien las toma la AFA, asi que tienen que ser precisas, neutrales con todos los clubes y bien escritas.
+
+Abajo hay {len(fuentes)} nota(s) de distintos medios ({nombres}) sobre el mismo hecho.
+
+1) Decidi si es publicable. es_publicable=false si:
+   - NO es sobre futbol argentino. SI cuenta: Liga Profesional, Primera Nacional y todo el ascenso, Torneo Federal y ligas regionales, futbol femenino, Copa Argentina, clubes argentinos en copas internacionales, Seleccion Argentina de todas las categorias, AFA, y futbolistas o tecnicos argentinos en el exterior. NO cuenta: otros deportes, ligas extranjeras sin protagonista argentino.
+   - Es publicidad, apuestas, una lista de resultados sin contexto, o el texto esta cortado o detras de paywall.
+   - No hay informacion suficiente para una nota de al menos 4 parrafos.
+
+2) Si es publicable, escribi UNA nota original:
+   - Con tus palabras, en espanol rioplatense, sin copiar frases de los medios.
+   - Cruza los datos de todos los medios. Si un medio aporta un dato que otro no, sumalo. Si se contradicen, decilo.
+   - Atribui los datos clave al medio que los informo, dentro del texto ("segun informo Ole", "de acuerdo con TyC Sports"). Los comunicados de AFA o de la Liga se citan como fuente oficial.
+   - Agrega contexto que este EN LOS TEXTOS (posicion en la tabla, proximo partido, antecedentes). NUNCA inventes resultados, fechas, cifras, declaraciones ni nombres que no aparezcan en los textos.
+   - Titulo informativo y atractivo, sin clickbait ni signos de exclamacion. Maximo 110 caracteres.
+   - Bajada de una oracion con el dato principal.
+   - Cuerpo en HTML: 5 a 8 parrafos <p>, se permite un <h2> intermedio. Sin enlaces.
+   - Si la nota menciona un club de Santiago del Estero (Central Cordoba, Mitre, Guemes, Sarmiento de La Banda), destacalo.
+   - tags: 3 a 5 (jugadores, tecnicos, torneo, estadio). NO incluyas nombres de medios ni la palabra Futbol.
+   - relevancia: 1-10 para el publico futbolero argentino (Seleccion, Boca, River, finales y clasicos: 8-10; Liga Profesional: 6-8; ascenso y regional: 4-7).
+
+{bloques}"""
+
+    try:
+        response = _get_client().models.generate_content(
+            model=MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema={
+                    "type": "object",
+                    "properties": {
+                        "es_publicable": {"type": "boolean"},
+                        "titulo": {"type": "string"},
+                        "bajada": {"type": "string"},
+                        "cuerpo_html": {"type": "string"},
+                        "tags": {"type": "array", "items": {"type": "string"}},
+                        "relevancia": {"type": "integer"},
+                    },
+                    "required": ["es_publicable"],
+                },
+                temperature=0.6,
+            ),
+        )
+        data = json.loads(response.text)
+        if not data.get("es_publicable"):
+            return {"es_publicable": False}
+        titulo = (data.get("titulo") or "").strip()
+        cuerpo = (data.get("cuerpo_html") or "").strip()
+        bajada = (data.get("bajada") or "").strip()
+        if not titulo or len(cuerpo) < 600:
+            return {"es_publicable": False}
+        if bajada:
+            cuerpo = f"<p><strong>{bajada}</strong></p>\n{cuerpo}"
+        tags = [t.strip() for t in data.get("tags", []) if isinstance(t, str) and t.strip()][:5]
+        return {
+            "es_publicable": True,
+            "title": titulo,
+            "bajada": bajada,
+            "body_html": cuerpo,
+            "tags": tags,
+            "relevancia": int(data.get("relevancia", 5) or 5),
+        }
+    except Exception as e:
+        logger.error(f"rewrite_futbol error ({nombres}): {e}")
+        return {"es_publicable": False, "error_temporal": True}
