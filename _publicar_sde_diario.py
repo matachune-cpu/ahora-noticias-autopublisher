@@ -158,7 +158,7 @@ def run(max_articles: int = 8):
             if not url or len(title) < 10:
                 continue
 
-            if database.is_seen(url):
+            if database.is_published(url):
                 continue
             if _es_duplicado(title, titulos_recientes):
                 logger.info(f"  [DUP] {title[:60]}")
