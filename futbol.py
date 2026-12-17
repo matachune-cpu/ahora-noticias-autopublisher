@@ -353,7 +353,8 @@ def _buscar_bing(q: str) -> list[dict]:
     from urllib.parse import parse_qs, quote_plus, urlparse
     url = (f"https://www.bing.com/news/search?q={quote_plus(q)}"
            "&format=rss&setlang=es&cc=AR&qft=sortbydate%3d%221%22")
-    resp = requests.get(url, headers=HEADERS, timeout=15)
+    # Bing comprime en brotli si se lo aceptamos y requests no lo descomprime
+    resp = requests.get(url, headers={**HEADERS, "Accept-Encoding": "gzip, deflate"}, timeout=15)
     resp.raise_for_status()
     items = []
     for e in feedparser.parse(resp.content).entries:
@@ -372,35 +373,35 @@ def _buscar_bing(q: str) -> list[dict]:
     return items
 
 def _buscar_google(q: str) -> list[dict]:
+    """Google Noticias. Los links vienen cifrados: se abren después, solo los que sirven."""
     from urllib.parse import quote_plus
     url = f"https://news.google.com/rss/search?q={quote_plus(q + ' when:2d')}&hl=es-419&gl=AR&ceid=AR:es-419"
     resp = requests.get(url, headers=HEADERS, timeout=15)
     resp.raise_for_status()
-    try:
-        from googlenewsdecoder import gnewsdecoder
-    except ImportError:
-        gnewsdecoder = None
     items = []
-    for e in feedparser.parse(resp.content).entries[:NOTAS_POR_EQUIPO * 2]:
+    for e in feedparser.parse(resp.content).entries[:30]:
         if not _reciente(e):
-            continue
-        link = e.get("link", "")
-        if gnewsdecoder and "news.google.com" in link:
-            try:
-                r = gnewsdecoder(link, interval=1)
-                link = r.get("decoded_url") if r.get("status") else ""
-            except Exception:
-                link = ""
-        if not link:
             continue
         titulo = re.sub(r"\s+", " ", e.get("title", "")).strip()
         medio = (e.get("source") or {}).get("title", "")
         if medio and titulo.endswith(" - " + medio):
             titulo = titulo[: -len(medio) - 3]
-        items.append({"url": link, "title": titulo,
+        items.append({"url": e.get("link", ""), "title": titulo,
                       "summary": re.sub(r"<[^>]+>", " ", e.get("summary", "") or ""),
                       "image_url": None, "medio": medio})
     return items
+
+def _abrir_link_google(link: str) -> str:
+    if "news.google.com" not in link:
+        return link
+    try:
+        from googlenewsdecoder import gnewsdecoder
+        r = gnewsdecoder(link, interval=1)
+        if r.get("status") or r.get("success"):
+            return r.get("decoded_url") or ""
+    except Exception as e:
+        logger.warning(f"  No se pudo abrir el link de Google Noticias ({e})")
+    return ""
 
 def buscar_equipo(eq: dict) -> list[dict]:
     """Noticias recientes que nombran al equipo (Bing Noticias; si falla, Google Noticias)."""
@@ -419,6 +420,9 @@ def buscar_equipo(eq: dict) -> list[dict]:
         if not it["url"] or not it["title"] or "ahoranoticias.com.ar" in it["url"]:
             continue
         if eq["etiqueta"] not in detectar_clubes(it["title"] + " " + it["summary"][:400]):
+            continue
+        it["url"] = _abrir_link_google(it["url"])
+        if not it["url"] or _url_vista(it["url"]):
             continue
         it["source"] = it.pop("medio") or f"Búsqueda {eq['etiqueta']}"
         it["oficial"] = False
