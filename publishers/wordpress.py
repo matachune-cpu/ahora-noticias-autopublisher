@@ -400,9 +400,9 @@ def rotate_sticky_posts(new_post_ids: list[int] = None, max_sticky: int = 4):
     """
     Mantiene el hero con los max_sticky posts más recientes.
 
-    - Fútbol/Deportes no se destaca en la portada (pedido de Esteban, 17-dic-2026):
-      se publica igual pero sin sticky. Si una nota de fútbol es prioridad
-      nacional, se fija a mano con la etiqueta "Portada fija".
+    - El bot no destaca notas nuevas de fútbol/Deportes (pedido de Esteban,
+      17-dic-2026): se publican igual pero sin sticky. Las de trascendencia
+      nacional las destaca la redacción (tarea de Claude) y el bot las respeta.
 
     - Si alguna nota tiene la etiqueta "Portada fija", esa manda: queda como única
       destacada y no se destacan notas nuevas hasta que se le quite la etiqueta.
@@ -439,13 +439,10 @@ def rotate_sticky_posts(new_post_ids: list[int] = None, max_sticky: int = 4):
         if set_sticky(pid, True):
             logger.info(f"WordPress: post ID={pid} marcado como destacado")
 
-    # Obtener lista actualizada de todos los stickies y sacar fútbol/deportes
+    # Obtener lista actualizada de todos los stickies. Los de fútbol que ya
+    # estén destacados los marcó la redacción por trascendencia nacional:
+    # el bot no los toca (solo salen por antigüedad, como el resto).
     current = get_sticky_post_ids()
-    futbol_actual = _es_futbol(current) or set()
-    for pid in futbol_actual:
-        if set_sticky(pid, False):
-            logger.info(f"WordPress: sticky quitado a post ID={pid} (fútbol/deportes)")
-    current = [p for p in current if p not in futbol_actual]
     if len(current) <= max_sticky:
         return
 
