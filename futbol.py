@@ -16,7 +16,9 @@ Uso:
     python run_futbol.py               # publica
     python run_futbol.py --simular     # solo muestra fuentes y temas (sin IA ni WordPress)
 """
+import json
 import logging
+import os
 import re
 import time
 import unicodedata
@@ -46,6 +48,33 @@ UMBRAL_YA_PUBLICADO = 0.38   # igual que el bot general
 
 TAG_FUTBOL = "Fútbol"
 CATEGORIA = "Deportes"
+
+# Ahora Deportes: subcategoría de liga según la etiqueta del club (Pasaporte del Hincha).
+# Liga Profesional 619, Primera Nacional 620, Federal A 621, Federal Amateur 622,
+# Fútbol internacional 623, Selección y Mundial 2026 624.
+_LIGAS_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ahora_deportes", "liga_por_etiqueta.json")
+
+
+def _cargar_ligas() -> dict:
+    try:
+        with open(_LIGAS_JSON, encoding="utf-8") as f:
+            return {int(tag): int(cat) for cat, tags in json.load(f).items() for tag in tags}
+    except Exception as e:
+        logger.warning(f"No se pudo leer {_LIGAS_JSON}: {e}")
+        return {}
+
+
+LIGA_POR_ETIQUETA = _cargar_ligas()
+
+
+def subcategorias_liga(tag_ids: list) -> list:
+    """Subcategorías de Ahora Deportes que corresponden a las etiquetas de clubes de la nota."""
+    cats = []
+    for tid in tag_ids:
+        cat = LIGA_POR_ETIQUETA.get(tid)
+        if cat and cat not in cats:
+            cats.append(cat)
+    return cats
 
 # ════════════════════════════════════════════════════════════════════════════
 # FUENTES
@@ -484,7 +513,7 @@ def run():
             original_url=textos[0]["url"],
             source_name=textos[0]["source"],
             featured_media_id=media_id,
-            categories=[cat_id] if cat_id else None,
+            categories=([cat_id] if cat_id else []) + subcategorias_liga(tag_ids) or None,
             tags=tag_ids or None,
             sin_fuente=True,
         )
