@@ -1,0 +1,13 @@
+
+/* an-deportes: inicio */
+.an-ficha{display:flex;gap:28px;align-items:flex-start;background:#fff;border:1px solid #eee;border-radius:8px;padding:20px;margin:16px 0 6px}
+.an-ficha .an-escudo{width:130px;height:130px;object-fit:contain;flex:0 0 130px}
+.an-ficha-club{border-collapse:collapse;font-size:15px;flex:1;width:100%}
+.an-ficha-club th{text-align:left;color:#666;font-weight:600;padding:6px 16px 6px 0;width:150px;vertical-align:top}
+.an-ficha-club td{padding:6px 0;border-bottom:1px solid #eee}
+.an-escudo-credito{font-size:12px;color:#888;margin:0 0 10px}
+.an-subnav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.an-subnav a{padding:6px 12px;border-radius:16px;background:#f1f1f1;color:#222;font-size:14px;font-weight:600;text-decoration:none}
+.an-subnav a.is-current,.an-subnav a:hover{background:#C8102E;color:#fff}
+@media (max-width:640px){.an-ficha{flex-direction:column;align-items:center}.an-ficha-club th{width:110px}}
+/* an-deportes: fin */
