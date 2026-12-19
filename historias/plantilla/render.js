@@ -33,9 +33,9 @@ body{width:1080px;height:1920px;font-family:P;color:#fff;overflow:hidden;
 .titulo{font-weight:800;font-size:92px;line-height:1.02;text-transform:uppercase;padding:0 70px}
 .bajada{font-weight:600;font-size:44px;line-height:1.3;padding:0 90px;margin-top:34px;color:#eee}
 .goleador{font-weight:700;font-size:50px;margin-top:24px}
-.foot{position:absolute;bottom:250px;left:0;right:0;text-align:center;font-weight:700;font-size:34px;color:#ffb3b6;letter-spacing:1px}
+.foot{position:absolute;bottom:200px;left:0;right:0;text-align:center;font-weight:700;font-size:34px;color:#ffb3b6;letter-spacing:1px}
 .xi{margin:40px auto 0;width:860px;text-align:left}
-.xi div{font-weight:700;font-size:46px;line-height:1.5;border-bottom:2px solid rgba(255,255,255,.12)}
+.xi div{font-weight:700;font-size:42px;line-height:1.4;border-bottom:2px solid rgba(255,255,255,.12)}
 .xi div b{display:inline-block;width:70px;color:#d7262e}
 .dt{font-weight:600;font-size:40px;margin-top:26px;color:#ffd9da}
 .match{display:flex;align-items:center;justify-content:center;gap:24px;margin:0 60px;padding:34px 20px;
@@ -53,14 +53,14 @@ let body = `<div class="top"><img src="${img('ahora-noticias_horizontal_blanco.s
  <span class="pill ${spec.vivo?'vivo':''}">${esc(spec.pill)}</span><div class="comp">${esc(spec.comp||'')}</div></div>`;
 
 if (spec.tipo === 'partido') {
-  body += `<div class="mid" style="top:560px"><div class="score">${team(spec.local)}
+  body += `<div class="mid" style="top:620px"><div class="score">${team(spec.local)}
    <div><div class="goles">${spec.gl}<span>-</span>${spec.gv}</div>${spec.min?`<div class="min">${esc(spec.min)}</div>`:''}</div>
    ${team(spec.visitante)}</div>
    <div class="line"></div><div class="titulo">${esc(spec.titulo)}</div>
    ${spec.goleador?`<div class="goleador">⚽ ${esc(spec.goleador)}</div>`:''}
    ${spec.bajada?`<div class="bajada">${esc(spec.bajada)}</div>`:''}</div>`;
 } else if (spec.tipo === 'formacion') {
-  body += `<div class="mid" style="top:520px"><div class="team" style="width:auto"><img src="${img('esc/'+spec.equipo.escudo)}" style="width:200px;height:200px"><div class="n">${esc(spec.equipo.nombre)}</div></div>
+  body += `<div class="mid" style="top:500px"><div class="team" style="width:auto"><img src="${img('esc/'+spec.equipo.escudo)}" style="width:170px;height:170px"><div class="n">${esc(spec.equipo.nombre)}</div></div>
    <div class="xi">${spec.xi.map((n,i)=>`<div><b>${i+1}</b>${esc(n)}</div>`).join('')}</div>
    <div class="dt">DT: ${esc(spec.dt)}</div></div>`;
 } else if (spec.tipo === 'previa') {
