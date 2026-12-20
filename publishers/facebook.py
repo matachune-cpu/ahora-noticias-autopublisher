@@ -8,6 +8,109 @@ logger = logging.getLogger(__name__)
 GRAPH_URL = "https://graph.facebook.com/v19.0"
 WP_DOMAIN = "ahoranoticias.com.ar"   # dominio propio — NUNCA linkear a otro
 
+# Cache del token resuelto para la página (se calcula una sola vez por proceso).
+_page_token_cache: dict = {}
+
+
+def _graph_get(path: str, token: str, fields: str) -> dict | None:
+    """GET a la Graph API. Devuelve el JSON o None si falla (nunca lanza)."""
+    try:
+        r = requests.get(
+            f"{GRAPH_URL}/{path}",
+            params={"fields": fields, "access_token": token},
+            timeout=15,
+        )
+        if not r.ok:
+            logger.warning(f"Facebook GET /{path} error {r.status_code}: {r.text[:300]}")
+            return None
+        return r.json()
+    except Exception as e:
+        # Solo el tipo: el mensaje de requests puede incluir la URL con el access_token.
+        logger.warning(f"Facebook GET /{path} error de red: {type(e).__name__}")
+        return None
+
+
+def resolve_page_token(force: bool = False) -> str | None:
+    """
+    Verifica que META_ACCESS_TOKEN sea un Page Access Token de FB_PAGE_ID y
+    devuelve el token que hay que usar para publicar en la página.
+
+    - Si /me responde con el ID de la página → ya es Page Token, se usa tal cual.
+    - Si /me responde con otro ID → es un User Access Token. Se loguea un error
+      claro y se intenta obtener el Page Token desde /me/accounts (requiere
+      pages_show_list + pages_manage_posts y que el usuario administre la página).
+    - Si no se puede resolver, se devuelve el token original (se mantiene el
+      fallback a /feed para no dejar de publicar).
+
+    El resultado se cachea por proceso. Nunca loguea el token.
+    """
+    token = config.META_ACCESS_TOKEN
+    page = str(config.FB_PAGE_ID or "").strip()
+
+    if not force and "token" in _page_token_cache:
+        return _page_token_cache["token"]
+
+    resolved = token
+    if not token:
+        logger.error("Facebook: META_ACCESS_TOKEN no está configurado.")
+    elif not page:
+        logger.error("Facebook: FB_PAGE_ID no está configurado; no se puede verificar el token.")
+    else:
+        me = _graph_get("me", token, "id,name")
+        if me is None:
+            logger.error(
+                "Facebook: no se pudo verificar META_ACCESS_TOKEN con /me "
+                "(¿token vencido o inválido?). Se usará tal cual."
+            )
+        elif str(me.get("id")) == page:
+            logger.info(f"Facebook: token OK — es Page Access Token de '{me.get('name')}' ({page}).")
+        else:
+            logger.error(
+                f"Facebook: META_ACCESS_TOKEN NO es un Page Access Token de la página {page} "
+                f"(/me devolvió id={me.get('id')}, probablemente un User Access Token). "
+                "Con este token /photos falla y los posts salen SIN foto. "
+                "Intentando obtener el Page Access Token desde /me/accounts..."
+            )
+            page_token = _page_token_from_accounts(token, page)
+            if page_token:
+                resolved = page_token
+                logger.info(
+                    f"Facebook: Page Access Token obtenido desde /me/accounts para la página {page}. "
+                    "Se usará para publicar. Recomendado: guardarlo como META_ACCESS_TOKEN "
+                    "(ver README, sección 'Page Access Token de Facebook')."
+                )
+            else:
+                logger.error(
+                    f"Facebook: no se pudo obtener el Page Access Token de la página {page} "
+                    "desde /me/accounts. Revisá que el token tenga pages_show_list y "
+                    "pages_manage_posts y que el usuario administre la página. "
+                    "Se seguirá publicando con fallback a link post (sin foto)."
+                )
+
+    _page_token_cache["token"] = resolved
+    return resolved
+
+
+def _page_token_from_accounts(user_token: str, page_id: str) -> str | None:
+    """Busca el access_token de page_id en /me/accounts (siguiendo la paginación)."""
+    data = _graph_get("me/accounts", user_token, "id,name,access_token")
+    for _ in range(20):  # tope de páginas por seguridad
+        if not data:
+            return None
+        for acc in data.get("data", []):
+            if str(acc.get("id")) == page_id and acc.get("access_token"):
+                return acc["access_token"]
+        next_url = (data.get("paging") or {}).get("next")
+        if not next_url:
+            return None
+        try:
+            r = requests.get(next_url, timeout=15)
+            data = r.json() if r.ok else None
+        except Exception as e:
+            logger.warning(f"Facebook /me/accounts paginación error: {type(e).__name__}")
+            return None
+    return None
+
 
 def _like_post(post_id: str, token: str) -> None:
     """
@@ -64,7 +167,7 @@ def post_link(
         return None
 
     page  = config.FB_PAGE_ID
-    token = config.META_ACCESS_TOKEN
+    token = resolve_page_token()
 
     if image_url:
         return _post_photo(page, token, image_url, caption or title, link)
@@ -109,7 +212,8 @@ def _post_photo(page: str, token: str, image_url: str, caption: str, link: str) 
         if e.response is not None and e.response.status_code == 403 and '"code":200' in resp_text:
             logger.error(
                 "Facebook /photos bloqueado: el token almacenado es un User Access Token. "
-                "Regenerá META_ACCESS_TOKEN como Page Access Token con pages_manage_posts. "
+                "Regenerá META_ACCESS_TOKEN como Page Access Token con pages_manage_posts "
+                "(ver README, sección 'Page Access Token de Facebook'). "
                 "Intentando fallback a link post..."
             )
             return _post_link_fallback(page, token, caption, link)
@@ -158,7 +262,7 @@ def delete_post(post_id: str) -> bool:
     Elimina un post de Facebook por su ID (formato PAGE_ID_POST_ID o solo POST_ID).
     Retorna True si se eliminó correctamente.
     """
-    token = config.META_ACCESS_TOKEN
+    token = resolve_page_token()
     try:
         r = requests.delete(
             f"{GRAPH_URL}/{post_id}",

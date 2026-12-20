@@ -657,6 +657,7 @@ def run_cycle():
 def main():
     logger.info("News Auto-Publisher iniciado.")
     database.init_db()
+    facebook.resolve_page_token()  # verifica Page Token vs User Token al arranque
 
     run_cycle()
 

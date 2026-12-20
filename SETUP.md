@@ -34,7 +34,7 @@ copy .env.example .env
 | `WP_URL` | Tu sitio WordPress, ej: `https://tumedio.com.ar` |
 | `WP_USERNAME` | Tu usuario de WordPress admin |
 | `WP_APP_PASSWORD` | WP Admin → Usuarios → Tu perfil → Application Passwords |
-| `META_ACCESS_TOKEN` | developers.facebook.com → Tu App → Access Token con permisos: `pages_manage_posts`, `instagram_basic`, `instagram_content_publish` |
+| `META_ACCESS_TOKEN` | **Page Access Token** de larga duración de la página (no un User Token), con permisos `pages_manage_posts`, `pages_read_engagement`, `pages_show_list`, `instagram_basic`, `instagram_content_publish`. Pasos en [README.md → Page Access Token de Facebook](README.md#page-access-token-de-facebook) |
 | `FB_PAGE_ID` | ID numérico de tu Página de Facebook (se ve en Configuración de la Página) |
 | `IG_ACCOUNT_ID` | ID de tu cuenta Instagram Business (Meta Business Suite → Configuración) |
 | `WA_PHONE_NUMBER_ID` | Meta Business Suite → WhatsApp → Phone Number ID |
