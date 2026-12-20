@@ -4,7 +4,9 @@ Cobertura diaria del fútbol argentino (acuerdo con la AFA).
 Corre aparte del autopublicador general (workflow futbol.yml) para no quitarle
 tiempo. En cada ciclo:
   1. Lee las fuentes futboleras (AFA, Liga Profesional, medios deportivos y
-     secciones de deportes de diarios nacionales y del interior).
+     secciones de deportes de diarios nacionales y del interior) y busca
+     noticias de una tanda rotativa de equipos del Pasaporte del Hincha
+     (equipos_pasaporte.py).
   2. Agrupa las notas que hablan del mismo hecho y ordena los temas por
      cantidad de medios que los cubren (más medios = más importante).
   3. Por cada tema nuevo, junta el texto de hasta 3 medios y la IA escribe UNA
@@ -27,6 +29,7 @@ import feedparser
 import requests
 
 import database
+from equipos_pasaporte import EQUIPOS as EQUIPOS_PASAPORTE
 from scraper import HEADERS, extract_article
 
 logger = logging.getLogger("futbol")
@@ -95,6 +98,16 @@ FUENTES = [
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
+# BÚSQUEDA POR EQUIPO (Pasaporte del Hincha)
+# Además de las fuentes fijas, en cada ciclo se buscan noticias de unos pocos
+# equipos de equipos_pasaporte.py, rotando: con 10 por ciclo (cada 30 min) se
+# recorren los 310 equipos cada ~15 horas. Se toma solo lo que nombra al equipo.
+# ════════════════════════════════════════════════════════════════════════════
+EQUIPOS_POR_CICLO = 10
+NOTAS_POR_EQUIPO = 4
+BUSQUEDA_HORAS = 48          # notas más viejas que esto no se toman
+
+# ════════════════════════════════════════════════════════════════════════════
 # CLUBES → etiqueta de WordPress
 # El nombre de la etiqueta es el que ya existe en el sitio (ver urls_etiquetas.csv).
 # Los alias se buscan de más largo a más corto y el texto encontrado se "consume",
@@ -152,7 +165,7 @@ CLUBES = {
     "Temperley": ["temperley"],
     "Los Andes": ["club atlético los andes"],
     "Deportivo Morón": ["deportivo morón", "deportivo moron"],
-    "Arsenal": ["arsenal de sarandí", "arsenal de sarandi"],
+    "Arsenal de Sarandí": ["arsenal de sarandí", "arsenal de sarandi"],
     "Patronato": ["patronato"],
     "Atlético de Rafaela": ["atlético de rafaela", "atletico de rafaela", "atlético rafaela"],
     "Agropecuario": ["agropecuario"],
@@ -183,6 +196,22 @@ CLUBES = {
                             "albiceleste", "sub 20 argentina", "sub-20 argentina", "sub 17 argentina"],
     "AFA": ["afa", "asociación del fútbol argentino", "chiqui tapia", "claudio tapia"],
 }
+
+# Equipos del Pasaporte del Hincha (Guardians): se suman sus etiquetas y alias
+for _eq in EQUIPOS_PASAPORTE:
+    _lista = CLUBES.setdefault(_eq["etiqueta"], [])
+    for _a in _eq["alias"]:
+        if _a not in _lista:
+            _lista.append(_a)
+
+def _sin_tildes(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+# Cada alias también se busca sin tildes ("unión de santa fe" → "union de santa fe")
+for _club, _aliases in CLUBES.items():
+    for _a in list(_aliases):
+        if _sin_tildes(_a) not in _aliases:
+            _aliases.append(_sin_tildes(_a))
 
 # Alias ordenados de más largo a más corto, con límites de palabra
 _ALIAS = sorted(
@@ -303,6 +332,127 @@ def leer_fuente(fuente: dict) -> list[dict]:
         i["oficial"] = bool(fuente.get("oficial"))
     return items
 
+EQUIPOS_FORZADOS: list[str] = []   # run_futbol.py --equipos "A,B": prueba esos en vez de la rotación
+
+def equipos_del_ciclo(n: int = EQUIPOS_POR_CICLO) -> list[dict]:
+    """Los equipos que tocan en esta media hora (rotación fija sobre la lista)."""
+    if EQUIPOS_FORZADOS:
+        return [e for e in EQUIPOS_PASAPORTE if e["etiqueta"] in EQUIPOS_FORZADOS]
+    slot = int(time.time() // 1800)
+    total = len(EQUIPOS_PASAPORTE)
+    inicio = (slot * n) % total
+    return [EQUIPOS_PASAPORTE[(inicio + i) % total] for i in range(n)]
+
+def _reciente(entry) -> bool:
+    t = entry.get("published_parsed") or entry.get("updated_parsed")
+    if not t:
+        return True
+    return datetime(*t[:6]) > datetime.utcnow() - timedelta(hours=BUSQUEDA_HORAS)
+
+def _buscar_bing(q: str) -> list[dict]:
+    from urllib.parse import parse_qs, quote_plus, urlparse
+    url = (f"https://www.bing.com/news/search?q={quote_plus(q)}"
+           "&format=rss&setlang=es&cc=AR&qft=sortbydate%3d%221%22")
+    # Bing comprime en brotli si se lo aceptamos y requests no lo descomprime
+    resp = requests.get(url, headers={**HEADERS, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+    resp.raise_for_status()
+    items = []
+    for e in feedparser.parse(resp.content).entries:
+        if not _reciente(e):
+            continue
+        link = e.get("link", "")
+        real = parse_qs(urlparse(link).query).get("url", [""])[0] or link
+        imagen = (e.get("news_image") or "").strip() or None
+        items.append({
+            "url": real,
+            "title": re.sub(r"\s+", " ", e.get("title", "")).strip(),
+            "summary": re.sub(r"<[^>]+>", " ", e.get("summary", "") or ""),
+            "image_url": imagen if imagen and imagen.startswith("http") else None,
+            "medio": (e.get("news_source") or "").strip(),
+        })
+    return items
+
+def _buscar_google(q: str) -> list[dict]:
+    """Google Noticias. Los links vienen cifrados: se abren después, solo los que sirven."""
+    from urllib.parse import quote_plus
+    url = f"https://news.google.com/rss/search?q={quote_plus(q + ' when:2d')}&hl=es-419&gl=AR&ceid=AR:es-419"
+    resp = requests.get(url, headers=HEADERS, timeout=15)
+    resp.raise_for_status()
+    items = []
+    for e in feedparser.parse(resp.content).entries[:30]:
+        if not _reciente(e):
+            continue
+        titulo = re.sub(r"\s+", " ", e.get("title", "")).strip()
+        medio = (e.get("source") or {}).get("title", "")
+        if medio and titulo.endswith(" - " + medio):
+            titulo = titulo[: -len(medio) - 3]
+        items.append({"url": e.get("link", ""), "title": titulo,
+                      "summary": re.sub(r"<[^>]+>", " ", e.get("summary", "") or ""),
+                      "image_url": None, "medio": medio})
+    return items
+
+def _abrir_link_google(link: str) -> str:
+    if "news.google.com" not in link:
+        return link
+    try:
+        from googlenewsdecoder import gnewsdecoder
+        r = gnewsdecoder(link, interval=1)
+        if r.get("status") or r.get("success"):
+            return r.get("decoded_url") or ""
+    except Exception as e:
+        logger.warning(f"  No se pudo abrir el link de Google Noticias ({e})")
+    return ""
+
+def _clave_busqueda(eq: dict) -> str:
+    """Palabra corta que alcanza para aceptar un resultado de la búsqueda de ESE equipo:
+    "Brasil" para la Selección de Brasil, "Escorpión" para Escorpión de Río Gallegos."""
+    e = eq["etiqueta"]
+    if e.startswith("Selección de "):
+        return e[len("Selección de "):]
+    if eq["lista"] in ("Torneo Federal A", "Torneo Federal Amateur") and " de " in e:
+        base = e.split(" de ")[0]
+        if len(base) >= 5 and base.split()[0] not in ("Independiente", "Racing", "Talleres", "Huracán",
+                                                      "Estudiantes", "Gimnasia", "Ferro", "Quilmes"):
+            return base
+    return ""
+
+def _es_del_equipo(eq: dict, texto: str) -> bool:
+    if eq["etiqueta"] in detectar_clubes(texto):
+        return True
+    clave = _clave_busqueda(eq)
+    if not clave or not parece_futbol(texto):
+        return False
+    return re.search(r"(?<![\w])" + re.escape(_sin_tildes(clave)) + r"(?![\w])",
+                     _sin_tildes(texto), re.IGNORECASE) is not None
+
+def buscar_equipo(eq: dict) -> list[dict]:
+    """Noticias recientes que nombran al equipo (Bing Noticias; si no trae nada útil, Google Noticias)."""
+    propios = []
+    for buscador in (_buscar_bing, _buscar_google):
+        try:
+            items = buscador(eq["busqueda"])
+        except Exception as e:
+            logger.warning(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} falló ({e})")
+            continue
+        for it in items:
+            if not it["url"] or not it["title"] or "ahoranoticias.com.ar" in it["url"]:
+                continue
+            if not _es_del_equipo(eq, it["title"] + " " + it["summary"][:400]):
+                continue
+            it["url"] = _abrir_link_google(it["url"])
+            if not it["url"] or _url_vista(it["url"]):
+                continue
+            it["source"] = it.pop("medio") or f"Búsqueda {eq['etiqueta']}"
+            it["oficial"] = False
+            it["equipo"] = eq["etiqueta"]
+            propios.append(it)
+            if len(propios) >= NOTAS_POR_EQUIPO:
+                break
+        logger.info(f"  Búsqueda {eq['etiqueta']}: {buscador.__name__} trajo {len(items)}, sirven {len(propios)}")
+        if propios:
+            break
+    return propios
+
 def agrupar_temas(items: list[dict]) -> list[list[dict]]:
     """Agrupa notas de distintos medios sobre el mismo hecho. Más medios primero."""
     temas: list[list[dict]] = []
@@ -372,6 +522,10 @@ def recolectar() -> list[dict]:
     for f in FUENTES:
         items = leer_fuente(f)
         logger.info(f"Fuente {f['name']:<18} {len(items):>3} notas de fútbol")
+        todos.extend(items)
+    for eq in equipos_del_ciclo():
+        items = buscar_equipo(eq)
+        logger.info(f"Equipo {eq['etiqueta']:<30} {len(items):>3} notas ({eq['lista']})")
         todos.extend(items)
     return todos
 
@@ -471,6 +625,10 @@ def run():
                 break
 
         clubes = detectar_clubes(nota["title"] + " " + nota["body_html"])
+        # El equipo que se buscó lleva su etiqueta aunque la nota lo nombre corto ("Brasil")
+        for it in tema:
+            if it.get("equipo") and it["equipo"] not in clubes:
+                clubes.append(it["equipo"])
         nombres = [TAG_FUTBOL] + clubes + [t for t in nota.get("tags", []) if t not in clubes]
         tag_ids = [tag_futbol] if tag_futbol else []
         for n in nombres[1:8]:
