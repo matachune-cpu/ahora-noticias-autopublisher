@@ -66,13 +66,20 @@ def check_watermark(image_url: str) -> bool:
         return False
 
 
-def rewrite_article(title: str, original_text: str, source_name: str) -> dict:
+def rewrite_article(title: str, original_text: str, source_name: str, sin_citar: bool = False) -> dict:
     """
     Evalua si el articulo es publicable y, de serlo, lo reescribe con Gemini.
 
     Retorna dict con 'es_publicable' (bool).
     Si es False, no se publica en ningun canal.
+    Con sin_citar=True la nota sale como propia, sin nombrar al medio de origen.
     """
+    regla_sin_citar = (
+        "\nREGLA OBLIGATORIA: es una nota propia de Ahora Noticias. NO nombres a "
+        f"{source_name} como fuente ni a ningun otro medio, y no incluyas enlaces. Las declaraciones "
+        "se atribuyen solo a quien las dijo, nunca como dichas a Ahora Noticias. No agregues datos "
+        "que no esten en el texto original.\n"
+    ) if sin_citar else ""
     prompt = f"""Sos redactor de un medio de noticias argentino llamado Ahora Noticias, con sede en Santiago del Estero.
 
 INSTRUCCION IMPORTANTE: Primero evalua si el texto fuente tiene suficiente contenido para escribir una nota periodistica completa. Devuelve es_publicable=false (y los otros campos en blanco) si el texto:
@@ -92,7 +99,7 @@ CRITERIOS DE RELEVANCIA (ig_relevancia):
 - Contenido menor o muy local sin impacto general: 3-5 puntos.
 
 Si SI es publicable, reescribi completamente la noticia de {source_name} con tus propias palabras, en espanol rioplatense, de forma clara y profesional. NO copies frases textuales del original.
-
+{regla_sin_citar}
 Campos a completar si es_publicable=true:
 - titulo: titulo nuevo, atractivo y original
 - cuerpo_html: cuerpo completo en HTML con parrafos <p>, minimo 4 parrafos

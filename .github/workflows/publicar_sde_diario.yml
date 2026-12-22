@@ -11,6 +11,16 @@ on:
         required: false
         default: '8'
         type: string
+      simular:
+        description: 'Solo redactar y mostrar (sin tocar WordPress)'
+        required: false
+        default: false
+        type: boolean
+  pull_request:                # prueba sin publicar cuando se cambia esta pasada
+    paths:
+      - '_publicar_sde_diario.py'
+      - 'scraper.py'
+      - '.github/workflows/publicar_sde_diario.yml'
 
 jobs:
   publicar_sde:
@@ -23,7 +33,7 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
 
       - name: Habilitar Node.js 24
         run: echo "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true" >> $GITHUB_ENV
@@ -48,13 +58,36 @@ jobs:
           GOOGLE_SEARCH_CX=${{ secrets.GOOGLE_SEARCH_CX }}
           EOF
 
+      - name: Simular (pull request o pedido manual)
+        if: github.event_name == 'pull_request' || github.event.inputs.simular == 'true'
+        run: python _publicar_sde_diario.py --simular --max 4
+
       - name: Publicar noticias SDE
+        if: github.event_name != 'pull_request' && github.event.inputs.simular != 'true'
         run: python _publicar_sde_diario.py --max ${{ github.event.inputs.max || '8' }}
 
+      # El autopublicador guarda la misma base cada pocos minutos: se suman las
+      # filas de esta pasada sobre la última versión, en vez de chocar con ella.
       - name: Guardar base de datos actualizada
+        if: github.event_name != 'pull_request' && github.event.inputs.simular != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add published_articles.db wp_terms_cache.json || true
-          git diff --cached --quiet || git commit -m "db: pasada SDE diaria $(date -u +%Y-%m-%dT%H:%M)"
-          git push || true
+          cp published_articles.db /tmp/pasada.db
+          for i in 1 2 3 4 5; do
+            git fetch origin main && git reset --hard origin/main
+            python - <<'PY'
+          import sqlite3
+          COLS = "url_hash, original_url, title, source, published_at, wp_post_id"
+          with sqlite3.connect("published_articles.db") as c:
+              c.execute("ATTACH '/tmp/pasada.db' AS p")
+              c.execute(f"INSERT OR IGNORE INTO articles ({COLS}) SELECT {COLS} FROM p.articles "
+                        "WHERE published_at > datetime('now', '-1 day')")
+          PY
+            git add published_articles.db
+            git diff --cached --quiet && exit 0
+            git commit -m "db: pasada SDE diaria $(date -u +%Y-%m-%dT%H:%M) [skip ci]"
+            git push && exit 0
+            sleep $((i * 3))
+          done
+          exit 1

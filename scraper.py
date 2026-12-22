@@ -3,6 +3,7 @@ import feedparser
 import requests
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
+from datetime import date
 from typing import Optional
 import logging
 
@@ -12,7 +13,9 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "es-AR,es;q=0.9,en;q=0.8",
-    "Accept-Encoding": "gzip, deflate, br",
+    # Sin "br": requests no descomprime Brotli si falta la librería, y los sitios
+    # detrás de Cloudflare (El Liberal, sde.gob.ar) llegaban ilegibles.
+    "Accept-Encoding": "gzip, deflate",
     "Connection": "keep-alive",
     "Upgrade-Insecure-Requests": "1",
     "Sec-Fetch-Dest": "document",
@@ -22,6 +25,15 @@ HEADERS = {
 }
 
 JINA_URL = "https://r.jina.ai/"
+
+
+def _fijar_encoding(resp: requests.Response):
+    """
+    Si el servidor declara el charset, se respeta. Si no, requests cae en
+    ISO-8859-1 y salen símbolos: ahí se usa el detectado.
+    """
+    if "charset" not in resp.headers.get("Content-Type", "").lower():
+        resp.encoding = resp.apparent_encoding or "utf-8"
 
 
 @dataclass
@@ -65,44 +77,63 @@ def _fetch_rss(source: dict, max_items: int) -> list[dict]:
         return []
 
 
+_MESES = {
+    "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+    "jul": 7, "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12,
+}
+
+
+def _parsear_fecha(texto: str) -> Optional[date]:
+    """Lee fechas como '13 de diciembre del 2026' o '13 dic 2026'."""
+    m = re.search(r"(\d{1,2})\s+(?:de\s+)?([a-záéíóú]{3,})\.?\s+(?:del?\s+)?(\d{4})", (texto or "").lower())
+    if not m or m.group(2)[:3] not in _MESES:
+        return None
+    try:
+        return date(int(m.group(3)), _MESES[m.group(2)[:3]], int(m.group(1)))
+    except ValueError:
+        return None
+
+
+LABANDA_MAX_DIAS = 10  # el portal mantiene notas viejas en portada
+
+
 def _fetch_labanda_api(source: dict, max_items: int) -> list[dict]:
     """
-    Consume la API JSON de la Municipalidad de La Banda.
-    El contenido completo y la imagen ya vienen en la respuesta,
-    por lo que no es necesario scrapear artículos individuales.
+    Lee las noticias que el portal de la Municipalidad de La Banda carga en su
+    portada (/api/portal/data). El texto completo viene en la respuesta; la foto
+    viene incrustada (data:image/...) y se entrega en "image_data".
     """
     try:
-        resp = requests.get(source["labanda_api"], headers=HEADERS, timeout=15)
+        resp = requests.get(source["labanda_api"], headers=HEADERS, timeout=30)
         resp.raise_for_status()
-        noticias = resp.json().get("noticias", [])
+        noticias = resp.json().get("news", [])
 
         entries = []
-        for n in noticias[:max_items]:
-            art_id = n.get("_id", "")
-            if not art_id:
+        for n in noticias:
+            art_id = n.get("id", "")
+            title = (n.get("title") or "").strip()
+            if not art_id or not title:
                 continue
 
-            url = f"https://labanda.gob.ar/noticias/{art_id}"
-            title = n.get("title", "").strip()
-            if not title:
+            fecha = _parsear_fecha(n.get("date", ""))
+            if not fecha or (date.today() - fecha).days > LABANDA_MAX_DIAS:
+                logger.info(f"La Banda: salteada por fecha ({n.get('date')}): {title[:60]}")
                 continue
 
-            content_html = n.get("content", "") or n.get("excerpt", "")
-            soup = BeautifulSoup(content_html, "lxml")
+            soup = BeautifulSoup(n.get("content") or n.get("summary") or "", "lxml")
             full_text = re.sub(r"\s+", " ", soup.get_text(separator=" ", strip=True))
 
-            image_url = None
-            img_data = n.get("image")
-            if isinstance(img_data, dict):
-                image_url = img_data.get("url")
-
+            imagen = n.get("imageUrl") or ""
             entries.append({
-                "url": url,
+                "url": f"https://labanda.gob.ar/#/noticia/{art_id}",
                 "title": title,
-                "summary": n.get("excerpt", ""),
+                "summary": n.get("summary") or "",
                 "full_text": full_text,
-                "image_url": image_url,
+                "image_url": imagen if imagen.startswith("http") else None,
+                "image_data": imagen if imagen.startswith("data:image/") else None,
             })
+            if len(entries) >= max_items:
+                break
 
         logger.info(f"La Banda API: {len(entries)} noticias obtenidas")
         return entries
@@ -115,7 +146,7 @@ def _fetch_santiago_ciudad(source: dict, max_items: int) -> list[dict]:
     try:
         resp = requests.get(source["url"], headers=HEADERS, timeout=15)
         resp.raise_for_status()
-        resp.encoding = resp.apparent_encoding or "utf-8"
+        _fijar_encoding(resp)
         soup = BeautifulSoup(resp.text, "lxml")
 
         h6_tags = soup.find_all("h6")
@@ -225,7 +256,7 @@ def _fetch_by_scraping(source: dict, max_items: int) -> list[dict]:
     try:
         resp = requests.get(source["url"], headers=HEADERS, timeout=15)
         resp.raise_for_status()
-        resp.encoding = resp.apparent_encoding or "utf-8"
+        _fijar_encoding(resp)
         soup = BeautifulSoup(resp.text, "lxml")
 
         selector = source.get("article_selector", "article a")
@@ -241,10 +272,10 @@ def _fetch_by_scraping(source: dict, max_items: int) -> list[dict]:
                 href = source["url"].rstrip("/") + "/" + href.lstrip("/")
             if href in seen:
                 continue
-            seen.add(href)
-            title = link.get_text(strip=True) or link.get("title", "")
+            title = re.sub(r"\s+", " ", link.get_text(" ", strip=True) or link.get("title", "")).strip()
             if len(title) < 15:
-                continue
+                continue  # link de la foto: el del título viene después
+            seen.add(href)
             entries.append({"url": href, "title": title, "summary": ""})
             if len(entries) >= max_items:
                 break
@@ -283,9 +314,7 @@ def extract_article(url: str, source_name: str, title: str, summary: str,
     try:
         resp = requests.get(url, headers=HEADERS, timeout=15)
         resp.raise_for_status()
-        # Forzar encoding correcto: si el servidor no declara charset,
-        # requests cae en ISO-8859-1 por defecto y salen símbolos.
-        resp.encoding = resp.apparent_encoding or "utf-8"
+        _fijar_encoding(resp)
         soup = BeautifulSoup(resp.text, "lxml")
 
         for tag in soup(["nav", "footer", "script", "style", "aside", "iframe"]):
