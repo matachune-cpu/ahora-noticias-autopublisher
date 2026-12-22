@@ -8,18 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - name: Compresión y API de La Banda
+      - name: Noticias de La Banda (datos públicos de la portada)
         run: |
           pip -q install requests
           python - <<'PY'
-          import requests, re
-          for u in ("https://www.elliberal.com.ar","https://sde.gob.ar/noticias/"):
-              for enc in ("gzip, deflate, br","gzip, deflate"):
-                  r=requests.get(u,headers={"User-Agent":"Mozilla/5.0","Accept-Encoding":enc},timeout=20)
-                  print("ENC",u,"|",enc,"->",r.status_code,r.headers.get("content-encoding"),"html legible:",b"<html" in r.content[:3000].lower())
-          js=requests.get("https://labanda.gob.ar/assets/index-DqZMn0iR.js",timeout=30).text
-          print("JS",len(js))
-          print("RUTAS",sorted(set(re.findall(r"""["'`]([^"'`\s]*(?:/api/|supabase|firebase|strapi)[^"'`\s]*)["'`]""",js)))[:80])
-          print("HOSTS",sorted({h for h in re.findall(r"https?://[a-zA-Z0-9.-]+",js)})[:60])
-          for m in list(re.finditer(r"noticias|prensa",js))[:40]: print("CTX",js[max(0,m.start()-90):m.end()+90].replace("\n"," "))
+          import requests, json
+          r=requests.get("https://labanda.gob.ar/api/portal/data",headers={"User-Agent":"Mozilla/5.0"},timeout=30)
+          print("LB",r.status_code,r.headers.get("content-type"),len(r.content))
+          d=r.json(); d=d.get("data",d) if isinstance(d,dict) else d
+          print("LB claves",{k:(type(v).__name__,len(v) if hasattr(v,"__len__") else "") for k,v in d.items()})
+          for k in d:
+              if k.lower() in ("news","noticias","articles","newsitems"):
+                  for n in d[k][:6]: print("LB nota",k,json.dumps({a:(str(b)[:220]) for a,b in n.items()},ensure_ascii=False))
           PY
