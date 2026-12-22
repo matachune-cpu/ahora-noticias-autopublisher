@@ -106,7 +106,8 @@ def _fetch_labanda_api(source: dict, max_items: int) -> list[dict]:
     try:
         resp = requests.get(source["labanda_api"], headers=HEADERS, timeout=30)
         resp.raise_for_status()
-        noticias = resp.json().get("news", [])
+        data = resp.json()
+        noticias = (data.get("data") or data).get("news", [])
 
         entries = []
         for n in noticias:

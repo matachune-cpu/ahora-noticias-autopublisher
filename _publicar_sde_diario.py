@@ -55,16 +55,13 @@ _PRIORIDAD_FUENTE = {
     "Municipalidad La Banda": 4,
 }
 
-# El Liberal mezcla notas nacionales e internacionales en su portada: solo se
-# toman las que nombran a la provincia o a una de sus localidades.
-_FUENTES_MIXTAS = {"El Liberal"}
-_CANDIDATAS_MIXTAS = 15
-# Con mayúsculas a propósito: "la banda" o "frías" en minúscula son otra cosa.
-_SDE_RE = re.compile(
-    r"Santiago del Estero|[Ss]antiague[nñ]|\bLa Banda\b|Termas de R[ií]o Hondo|\b(?:de|en) Fr[ií]as\b|"
-    r"\bA[nñ]atuya\b|\bQuimil[ií]\b|\bMonte Quemado\b|\bLoreto\b|\bClodomira\b|\bForres\b|"
-    r"\bPampa de los Guanacos\b|\bSuncho Corral\b"
-)
+# La portada de El Liberal mezcla notas nacionales e internacionales: acá se leen
+# solo sus secciones locales.
+_SECCIONES = {
+    "El Liberal": ["https://www.elliberal.com.ar/santiago", "https://www.elliberal.com.ar/la-banda"],
+}
+
+ESPERAS_IA = (20, 40)  # segundos entre reintentos si la IA está saturada
 
 _STOPWORDS = {
     "el","la","los","las","un","una","de","del","al","en","con","por","para",
@@ -91,8 +88,24 @@ def _es_duplicado(titulo: str, recientes: list[str]) -> bool:
     return any(_jaccard(titulo, t) >= DEDUP_THRESHOLD for t in recientes)
 
 
-def _es_de_santiago(texto: str) -> bool:
-    return bool(_SDE_RE.search(texto or ""))
+def _leer_fuente(source: dict) -> list[dict]:
+    tope = source.get("max_articles", 5)
+    entradas = {}
+    for url in _SECCIONES.get(source["name"], [source["url"]]):
+        for e in fetch_entries({**source, "url": url}, max_items=tope):
+            entradas.setdefault(e.get("url"), e)
+    return list(entradas.values())
+
+
+def _redactar(article, fuente: str) -> dict:
+    """rewrite_article con reintentos si la IA está saturada."""
+    nota = rewrite_article(article.title, article.full_text, fuente, sin_citar=True)
+    for espera in ESPERAS_IA:
+        if not nota.get("error_temporal"):
+            break
+        time.sleep(espera)
+        nota = rewrite_article(article.title, article.full_text, fuente, sin_citar=True)
+    return nota
 
 
 def _recolectar() -> list[tuple[dict, dict]]:
@@ -105,8 +118,7 @@ def _recolectar() -> list[tuple[dict, dict]]:
     inicio = date.today().toordinal() % len(fuentes)
     por_fuente = []
     for source in fuentes[inicio:] + fuentes[:inicio]:
-        tope = _CANDIDATAS_MIXTAS if source["name"] in _FUENTES_MIXTAS else source.get("max_articles", 5)
-        nuevas = [e for e in fetch_entries(source, max_items=tope)
+        nuevas = [e for e in _leer_fuente(source)
                   if e.get("url") and len(e.get("title", "").strip()) >= 10
                   and not database.is_published(e["url"])]
         logger.info(f"Fuente {source['name']}: {len(nuevas)} notas nuevas")
@@ -171,12 +183,8 @@ def run(max_articles: int = 8, simular: bool = False) -> int:
             logger.info(f"  [SIN TEXTO] {title[:60]}")
             descartar(url, title, fuente)
             continue
-        if fuente in _FUENTES_MIXTAS and not _es_de_santiago(f"{title} {article.full_text}"):
-            # No se marca como vista: la puede tomar el autopublicador general
-            logger.info(f"  [NO ES DE SANTIAGO] {title[:60]}")
-            continue
 
-        nota = rewrite_article(article.title, article.full_text, fuente, sin_citar=True)
+        nota = _redactar(article, fuente)
         if nota.get("error_temporal"):
             errores_ia += 1
             logger.warning(f"  [IA NO DISPONIBLE] queda para la próxima pasada: {title[:60]}")
@@ -199,7 +207,7 @@ def run(max_articles: int = 8, simular: bool = False) -> int:
             continue
         try:
             if simular:
-                logger.info(f"  [SIMULADA] [{fuente}] {nota['title']} | {len(nota['body_html'])} caracteres | "
+                logger.info(f"  [SIMULADA] [{fuente}] {nota['title']} | {len(nota['body_html'])} caracteres | {url} | "
                             f"foto: {foto.get('image_url') or 'incrustada'}")
                 recientes.append(nota["title"])
                 publicados.append((0, nota["title"], fuente))
