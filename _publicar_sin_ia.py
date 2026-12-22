@@ -492,6 +492,10 @@ def run(max_articles: int = 10):
             break
 
         provincia = source.get("provincia", "")
+        if provincia == "Santiago del Estero":
+            # Las toman main.py y _publicar_sde_diario.py, que las redactan como
+            # nota propia. Acá se marcaban como vistas y esa pasada quedaba sin notas.
+            continue
         limite_prov = _LIMITE_POR_PROVINCIA.get(provincia, MAX_POR_PROVINCIA)
         if provincia and provincia_count.get(provincia, 0) >= limite_prov:
             logger.info(f"  [PROV LIMIT] {provincia}: ya publicado {limite_prov} artículo(s) esta tanda, saltando")

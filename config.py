@@ -57,8 +57,8 @@ NEWS_SOURCES = [
     },
     {
         "name": "Municipalidad La Banda",
-        "labanda_api": "https://labanda.gob.ar/api/prensa/find-all-news",
-        "url": "https://labanda.gob.ar/todas-las-noticias/",
+        "labanda_api": "https://labanda.gob.ar/api/portal/data",
+        "url": "https://labanda.gob.ar/",
         "max_articles": 3,
         "always_include": True,
         "provincia": "Santiago del Estero",
