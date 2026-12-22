@@ -8,46 +8,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - name: Estructura de las fuentes
+      - name: Compresión y API de La Banda
         run: |
-          pip -q install requests beautifulsoup4 lxml
-          cat > /tmp/f.py <<'PY'
-          import requests, re, collections
-          from bs4 import BeautifulSoup
-          from concurrent.futures import ThreadPoolExecutor
-          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36","Accept-Language":"es-AR,es;q=0.9"}
-          U=["https://www.elliberal.com.ar","https://www.elliberal.com.ar/rss","https://www.elliberal.com.ar/feed","https://www.elliberal.com.ar/sitemap.xml","https://www.elliberal.com.ar/robots.txt",
-          "https://sde.gob.ar/noticias/","https://sde.gob.ar/feed/","https://sde.gob.ar/wp-json/wp/v2/posts?per_page=3&_fields=link,title,date",
-          "https://labanda.gob.ar/api/prensa/find-all-news","https://labanda.gob.ar/todas-las-noticias/","https://labanda.gob.ar/","https://labanda.gob.ar/feed/","https://labanda.gob.ar/wp-json/wp/v2/posts?per_page=3&_fields=link,title,date",
-          "https://www.santiagociudad.gov.ar/noticias"]
-          def g(u):
-              try: r=requests.get(u,headers=H,timeout=20)
-              except Exception as e: return u,None,repr(e)
-              return u,r,None
-          for u,r,e in ThreadPoolExecutor(6).map(g,U):
-              print("\n#####",u)
-              if e: print(e[:200]); continue
-              r.encoding=r.apparent_encoding or "utf-8"
-              print(r.status_code,r.url,r.headers.get("content-type"),r.headers.get("server"),len(r.text))
-              if "html" not in (r.headers.get("content-type") or ""): print(r.text[:1200]); continue
-              s=BeautifulSoup(r.text,"lxml")
-              print("title:",s.title and s.title.get_text(strip=True)[:100])
-              print("gen:",[m.get("content") for m in s.find_all("meta",attrs={"name":"generator"})], "alt:",[l.get("href") for l in s.find_all("link",rel="alternate")][:5])
-              L=[(a["href"],a.get_text(" ",strip=True)[:90],a.parent.name,(a.parent.get("class") or [])[:2]) for a in s.find_all("a",href=True) if len(a.get_text(strip=True))>25]
-              print("links con titulo:",len(L)); [print("  ",x) for x in L[:14]]
-              print("article:",len(s.find_all("article")),collections.Counter(tuple((a.get("class") or [])[:2]) for a in s.find_all("article")).most_common(3))
-              if len(r.text)<6000 or not L: print("BODY:",re.sub(r"\s+"," ",r.text)[:1800]); print("SCRIPTS:",[x.get("src") for x in s.find_all("script",src=True)][:12])
+          pip -q install requests
+          python - <<'PY'
+          import requests, re
+          for u in ("https://www.elliberal.com.ar","https://sde.gob.ar/noticias/"):
+              for enc in ("gzip, deflate, br","gzip, deflate"):
+                  r=requests.get(u,headers={"User-Agent":"Mozilla/5.0","Accept-Encoding":enc},timeout=20)
+                  print("ENC",u,"|",enc,"->",r.status_code,r.headers.get("content-encoding"),"html legible:",b"<html" in r.content[:3000].lower())
+          js=requests.get("https://labanda.gob.ar/assets/index-DqZMn0iR.js",timeout=30).text
+          print("JS",len(js))
+          print("RUTAS",sorted(set(re.findall(r"""["'`]([^"'`\s]*(?:/api/|supabase|firebase|strapi)[^"'`\s]*)["'`]""",js)))[:80])
+          print("HOSTS",sorted({h for h in re.findall(r"https?://[a-zA-Z0-9.-]+",js)})[:60])
+          for m in list(re.finditer(r"noticias|prensa",js))[:40]: print("CTX",js[max(0,m.start()-90):m.end()+90].replace("\n"," "))
           PY
-          python /tmp/f.py
-  hosting:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - name: Ritmo que admite el hosting (solo lecturas)
-        env:
-          U: ${{ secrets.WP_URL }}
-          A: ${{ secrets.WP_USERNAME }}:${{ secrets.WP_APP_PASSWORD }}
-        run: |
-          p(){ curl -s -m 20 -o /tmp/b -D /tmp/h -w "%{http_code} %{content_type}" "$@"; echo " $(date +%T) $(grep -iE '^(server|retry-after|x-rate|x-cache)' /tmp/h | tr -d '\r' | tr '\n' ' ') $(head -c 160 /tmp/b | tr '\n' ' ')"; }
-          for d in 0 20 45 75 0; do sleep $d; echo "tras ${d}s:"; p -u "$A" "${U%/}/wp-json/wp/v2/users/me?_fields=id"; done
-          echo "lectura publica:"; p "${U%/}/wp-json/wp/v2/posts?per_page=1&_fields=id"
