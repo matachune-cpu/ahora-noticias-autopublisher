@@ -11,7 +11,7 @@
 				<?php an26_media( $lead, 'an-wide', 'wide', false, '(max-width: 768px) 100vw, 560px' ); ?>
 				<div class="an-esp__txt">
 				<?php an26_title( $lead, 'h3', 'an-h2' ); ?>
-				<?php $b = an26_excerpt( $lead, 24 ); if ( $b ) : ?><p class="an-esp__bajada"><?php echo esc_html( $b ); ?></p><?php endif; ?>
+				<?php $b = preg_replace( '/\.(…|\.\.\.)$/u', '.', an26_excerpt( $lead, 24 ) ); if ( $b ) : ?><p class="an-esp__bajada"><?php echo esc_html( $b ); ?></p><?php endif; ?>
 				<?php an26_meta( $lead ); ?>
 				</div>
 			</article>
