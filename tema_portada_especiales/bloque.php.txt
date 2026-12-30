@@ -1,0 +1,29 @@
+	<?php /* an-especiales: inicio (Ahora Tecno y Ahora Motores) */
+	if ( $an_especiales ) : ?>
+	<section class="an-esp" aria-label="Ahora Tecno y Ahora Motores">
+		<?php foreach ( $an_especiales as $slug => $esp ) : $posts_esp = $esp['posts']; $lead = array_shift( $posts_esp ); ?>
+		<div class="an-esp__col an-esp__col--<?php echo esc_attr( $slug ); ?>">
+			<div class="an-esp__head">
+				<h2><a href="<?php echo esc_url( an26_cat_link( $slug ) ); ?>"><span class="an-esp__box">Ahora</span> <span class="an-esp__word"><?php echo esc_html( $esp['nombre'] ); ?></span></a></h2>
+				<a class="an-esp__sponsor" href="<?php echo esc_url( $esp['web'] ); ?>" target="_blank" rel="sponsored noopener"><span>Presentado por</span> <img src="<?php echo esc_attr( $esp['logo'] ); ?>" width="<?php echo (int) $esp['ancho']; ?>" height="<?php echo (int) $esp['alto']; ?>" alt="<?php echo esc_attr( $esp['marca'] ); ?>"></a>
+			</div>
+			<article class="an-item an-esp__lead">
+				<?php an26_media( $lead, 'an-wide', 'wide', false, '(max-width: 768px) 100vw, 560px' ); ?>
+				<div class="an-esp__txt">
+				<?php an26_title( $lead, 'h3', 'an-h2' ); ?>
+				<?php $b = an26_excerpt( $lead, 24 ); if ( $b ) : ?><p class="an-esp__bajada"><?php echo esc_html( $b ); ?></p><?php endif; ?>
+				<?php an26_meta( $lead ); ?>
+				</div>
+			</article>
+			<?php if ( $posts_esp ) : ?>
+			<div class="an-esp__list">
+				<?php foreach ( $posts_esp as $p ) : ?>
+				<article class="an-row"><?php an26_media( $p, 'an-square', 'square', false, '96px' ); ?><div class="an-row__body"><?php an26_title( $p, 'h3', 'an-hl' ); an26_meta( $p ); ?></div></article>
+				<?php endforeach; ?>
+			</div>
+			<?php endif; ?>
+		</div>
+		<?php endforeach; ?>
+	</section>
+	<?php endif; /* an-especiales: fin */ ?>
+

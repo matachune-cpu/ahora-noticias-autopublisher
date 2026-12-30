@@ -1,0 +1,39 @@
+
+/* an-especiales: inicio (Ahora Tecno y Ahora Motores en la portada) */
+.an-esp { background: #0B0C10; color: #FFFFFF; padding: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px; }
+.an-esp__col { --esp: #00C8FF; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.an-esp__col--ahora-motores { --esp: #FF8A1F; }
+.an-esp__col:only-child { grid-column: 1 / -1; }
+.an-esp__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; padding-bottom: 14px; border-bottom: 2px solid var(--esp); }
+.an-esp__head h2 { margin: 0; font-family: var(--an-sans); font-size: 22px; font-weight: 800; line-height: 1; text-transform: uppercase; }
+.an-esp__head h2 a { display: inline-flex; align-items: center; gap: 9px; }
+.an-esp__box { background: var(--an-red); color: #FFFFFF; padding: 6px 9px 5px; }
+.an-esp__word { color: var(--esp); letter-spacing: 0.02em; }
+.an-esp__sponsor { display: inline-flex; align-items: center; gap: 9px; font-size: 12px; color: #A9ABB6; }
+.an-esp__sponsor img { height: 24px; width: auto; opacity: 0.88; }
+.an-esp__lead { gap: 14px; }
+.an-esp__txt { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.an-esp .an-h2, .an-esp .an-hl { color: #FFFFFF; }
+.an-front-main .an-esp h3 a:hover { color: var(--esp); }
+.an-front-main .an-esp__sponsor:hover { color: #FFFFFF; }
+.an-esp a:focus-visible { outline: 2px solid var(--esp); outline-offset: 3px; }
+.an-esp__bajada { margin: 0; font-size: 15.5px; line-height: 1.5; color: #C9CAD2; }
+.an-esp .an-meta { color: #A9ABB6; }
+.an-esp .an-media { background: #1B1D24; }
+.an-esp__list { display: flex; flex-direction: column; }
+.an-esp__list > * { padding: 16px 0; border-top: 1px solid #2A2C35; }
+.an-esp__list > *:last-child { padding-bottom: 0; }
+@media (min-width: 769px) {
+	.an-esp__col:only-child .an-esp__lead { flex-direction: row; align-items: center; gap: 32px; }
+	.an-esp__col:only-child .an-esp__lead > .an-media { flex: 0 0 52%; }
+}
+@media (max-width: 768px) {
+	.an-esp { margin: 0 -16px; padding: 24px 16px 28px; grid-template-columns: minmax(0, 1fr); gap: 36px; }
+	.an-esp__head { gap: 10px 12px; }
+	.an-esp__head h2 { font-size: 18px; }
+	.an-esp__head h2 a { gap: 7px; }
+	.an-esp__box { padding: 5px 7px 4px; }
+	.an-esp__sponsor { gap: 7px; font-size: 11.5px; }
+	.an-esp__sponsor img { height: 20px; }
+}
+/* an-especiales: fin */
